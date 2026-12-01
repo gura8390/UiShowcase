@@ -17,12 +17,12 @@ public static class NativeDpiCheck {
 }
 "@
 
-$exePath = "D:\Codex\UiShowcase\target\release\UiShowcase.exe"
+$exePath = Join-Path (Split-Path $PSScriptRoot -Parent) "target\release\UiShowcase.exe"
 if (-not (Test-Path $exePath)) {
     throw "未找到可执行文件：$exePath"
 }
 
-$testDir = Join-Path "D:\Codex\UiShowcase\Tests" "isolated_run"
+$testDir = Join-Path $PSScriptRoot "isolated_run"
 if (Test-Path $testDir) { Remove-Item $testDir -Recurse -Force }
 New-Item -ItemType Directory -Path $testDir -Force | Out-Null
 
@@ -169,10 +169,10 @@ try {
 
     # 3. 验证总览页四张原则卡等宽等高 + 色板网格不重叠 + 字体层级纵向堆叠 + 浅/深色切换
     $pCards = @(
-        (Find-ByName $win "原则卡片：01 · GPU 锐利字体" 3000),
-        (Find-ByName $win "原则卡片：02 · 色阶与细线分层" 3000),
-        (Find-ByName $win "原则卡片：03 · 语义双主题" 3000),
-        (Find-ByName $win "原则卡片：04 · 居中与无障碍" 3000)
+        (Find-ByName $win "原则卡片：01 · 0px 纯直角与 4px 栅格" 3000),
+        (Find-ByName $win "原则卡片：02 · Reveal 探照灯高光" 3000),
+        (Find-ByName $win "原则卡片：03 · 1px 静息 / 2px 聚焦" 3000),
+        (Find-ByName $win "原则卡片：04 · 经典微软状态语义色" 3000)
     )
     if ($pCards | Where-Object { $null -eq $_ }) {
         throw "总览页四张核心原则卡片节点缺失"
@@ -240,8 +240,8 @@ try {
     if ($hdrSettings.Current.BoundingRectangle.Left -ge $hdrAbout.Current.BoundingRectangle.Left) {
         throw "右上角按钮顺序不符（应为「设置」在左、「关于」在右）"
     }
-    if ($null -eq (Find-ByNameContains $win "#F6F7F9" 3000)) {
-        throw "浅色模式下未读取到 BgCanvas 色值 #F6F7F9"
+    if ($null -eq (Find-ByNameContains $win "#F2F2F2" 3000)) {
+        throw "浅色模式下未读取到 Win10 BgCanvas 色值 #F2F2F2"
     }
     Add-Pass "左侧 1:9 分栏、右上角「设置 / 关于」布局与总览页原则卡/色板核验通过（侧栏占比=$([math]::Round($navRatio * 100, 1))%）"
 
@@ -269,7 +269,7 @@ try {
     # 深色模式 + 强调色 + 紧凑密度
     Trigger-Control (Find-ByName $win "主题模式：深色模式" 3000) "主题模式：深色模式"
     Start-Sleep -Milliseconds 250
-    Trigger-Control (Find-ByName $win "强调色：青瓷绿" 3000) "强调色：青瓷绿"
+    Trigger-Control (Find-ByName $win "强调色：孔雀青" 3000) "强调色：孔雀青"
     Start-Sleep -Milliseconds 250
     Trigger-Control (Find-ByName $win "界面密度：紧凑密度" 3000) "界面密度：紧凑密度"
     Start-Sleep -Milliseconds 300
@@ -293,8 +293,8 @@ try {
     # 关闭设置弹窗并校验深色色板与紧凑密度高度生效
     Trigger-Control (Find-ByName $win "关闭弹窗" 3000) "关闭设置弹窗"
     Start-Sleep -Milliseconds 300
-    if ($null -eq (Find-ByNameContains $win "#181A1F" 3000)) {
-        throw "设置弹窗切换深色后色板未实时刷新为 #181A1F"
+    if ($null -eq (Find-ByNameContains $win "#171717" 3000)) {
+        throw "设置弹窗切换深色后色板未实时刷新为 Win10 深色 #171717"
     }
     $compactH = [math]::Round((Find-ByName $win "导航：总览与色板").Current.BoundingRectangle.Height, 1)
     if ($compactH -ge ($stdH - 4)) {
@@ -441,7 +441,7 @@ try {
     if ($win.TryGetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern, [ref]$tfObj)) {
         $origW = $win.Current.BoundingRectangle.Width
         $origH = $win.Current.BoundingRectangle.Height
-        $scale = if ($stdH -gt 0) { $stdH / 40.0 } else { 1.0 }
+        $scale = if ($stdH -gt 0) { $stdH / 36.0 } else { 1.0 }
         $minPhysW = [math]::Round(820.0 * $scale)
         $minPhysH = [math]::Round(540.0 * $scale)
         $tfObj.Resize($minPhysW, $minPhysH)
@@ -455,7 +455,7 @@ try {
         }
 
         foreach ($navCheck in @(
-            @{ Nav = "导航：总览与色板"; Probe = "原则卡片：04 · 居中与无障碍" },
+            @{ Nav = "导航：总览与色板"; Probe = "原则卡片：04 · 经典微软状态语义色" },
             @{ Nav = "导航：典型工具界面"; Probe = "搜索核查记录" },
             @{ Nav = "导航：控件与交互态"; Probe = "并发扫描阈值" }
         )) {
@@ -497,13 +497,13 @@ try {
     $proc2 = Start-IsolatedApp
     $win2 = Find-WindowByPid -pidTarget $proc2.Id
     if ($null -eq $win2) { throw "第二次启动主窗口失败" }
-    if ($null -eq (Find-ByNameContains $win2 "#181A1F" 4000)) {
-        throw "重启后深色主题未实际加载生效"
+    if ($null -eq (Find-ByNameContains $win2 "#171717" 4000)) {
+        throw "重启后 Win10 深色主题未实际加载生效"
     }
     Trigger-Control (Find-ByName $win2 "设置" 3000) "重启后打开设置弹窗"
     Start-Sleep -Milliseconds 350
     if (-not (Get-IsSelected (Find-ByName $win2 "主题模式：深色模式"))) { throw "深色模式未持久化" }
-    if (-not (Get-IsSelected (Find-ByName $win2 "强调色：青瓷绿"))) { throw "青瓷绿强调色未持久化" }
+    if (-not (Get-IsSelected (Find-ByName $win2 "强调色：孔雀青"))) { throw "孔雀青强调色未持久化" }
     if (-not (Get-IsSelected (Find-ByName $win2 "界面密度：紧凑密度"))) { throw "紧凑密度未持久化" }
     Trigger-Control (Find-ByName $win2 "关闭弹窗" 3000) "关闭重启后设置弹窗"
     Start-Sleep -Milliseconds 250

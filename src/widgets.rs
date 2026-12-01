@@ -1,4 +1,4 @@
-use crate::theme::{DensityMetrics, Palette};
+use crate::theme::{DensityMetrics, Palette, WIN10_RADIUS};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, WidgetType,
@@ -20,21 +20,150 @@ pub enum StatusKind {
     Danger,
 }
 
+/// Win10 Fluent 1 Reveal Highlight（探照灯高光）：
+/// 根据指针坐标在控件边框与表面泛起径向微光，移开即灭，无需状态机。
+pub fn paint_reveal_highlight(
+    ui: &Ui,
+    rect: egui::Rect,
+    p: Palette,
+    draw_surface: bool,
+    on_accent: bool,
+) {
+    let Some(pointer) = ui.ctx().input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let border_radius = 112.0_f32;
+    if !rect.expand(border_radius).contains(pointer) {
+        return;
+    }
+
+    let (border_base, surface_base) = if on_accent {
+        (
+            Color32::from_rgba_unmultiplied(255, 255, 255, 165),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 44),
+        )
+    } else if p.dark {
+        (
+            Color32::from_rgba_unmultiplied(255, 255, 255, 135),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 28),
+        )
+    } else {
+        (
+            Color32::from_rgba_unmultiplied(
+                p.accent_primary.r(),
+                p.accent_primary.g(),
+                p.accent_primary.b(),
+                120,
+            ),
+            Color32::from_rgba_unmultiplied(
+                p.accent_primary.r(),
+                p.accent_primary.g(),
+                p.accent_primary.b(),
+                20,
+            ),
+        )
+    };
+
+    // 1. 表面径向微光（严格裁剪至 0px 直角矩形内）
+    let surface_radius = 92.0_f32;
+    if draw_surface && rect.expand(surface_radius * 0.35).contains(pointer) {
+        let mut mesh = egui::Mesh::default();
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: pointer,
+            uv: egui::epaint::WHITE_UV,
+            color: surface_base,
+        });
+        let segs: u32 = 24;
+        for i in 0..segs {
+            let ang = (i as f32 / segs as f32) * std::f32::consts::TAU;
+            let pt = egui::pos2(
+                pointer.x + ang.cos() * surface_radius,
+                pointer.y + ang.sin() * surface_radius,
+            );
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: pt,
+                uv: egui::epaint::WHITE_UV,
+                color: Color32::TRANSPARENT,
+            });
+        }
+        for i in 0..segs {
+            let next = if i + 1 == segs { 1 } else { i + 2 };
+            mesh.indices.extend_from_slice(&[0, i + 1, next]);
+        }
+        ui.painter()
+            .with_clip_rect(rect)
+            .add(egui::Shape::mesh(mesh));
+    }
+
+    // 2. 边框探照灯高光（沿四条直角边分段插值，鼠标靠近临近控件即自然点亮）
+    let t = 1.5_f32;
+    let edges = [
+        (rect.left_top(), rect.right_top(), Vec2::new(0.0, t)),
+        (rect.right_top(), rect.right_bottom(), Vec2::new(-t, 0.0)),
+        (rect.right_bottom(), rect.left_bottom(), Vec2::new(0.0, -t)),
+        (rect.left_bottom(), rect.left_top(), Vec2::new(t, 0.0)),
+    ];
+    let mut bmesh = egui::Mesh::default();
+    for (a, b, inset) in edges {
+        let len = a.distance(b);
+        if len < 1.0 {
+            continue;
+        }
+        let steps = ((len / 12.0).ceil() as u32).clamp(2, 48);
+        let base_idx = bmesh.vertices.len() as u32;
+        for s in 0..=steps {
+            let frac = s as f32 / steps as f32;
+            let outer = a.lerp(b, frac);
+            let inner = outer + inset;
+            let dist = outer.distance(pointer);
+            let falloff = (1.0 - dist / border_radius).clamp(0.0, 1.0).powi(2);
+            let col = Color32::from_rgba_unmultiplied(
+                border_base.r(),
+                border_base.g(),
+                border_base.b(),
+                (f32::from(border_base.a()) * falloff).round() as u8,
+            );
+            bmesh.vertices.push(egui::epaint::Vertex {
+                pos: outer,
+                uv: egui::epaint::WHITE_UV,
+                color: col,
+            });
+            bmesh.vertices.push(egui::epaint::Vertex {
+                pos: inner,
+                uv: egui::epaint::WHITE_UV,
+                color: col,
+            });
+        }
+        for s in 0..steps {
+            let i0 = base_idx + s * 2;
+            let i1 = i0 + 1;
+            let i2 = i0 + 2;
+            let i3 = i0 + 3;
+            bmesh.indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
+        }
+    }
+    if !bmesh.indices.is_empty() {
+        ui.painter().add(egui::Shape::mesh(bmesh));
+    }
+}
+
 pub fn surface_card<R>(
     ui: &mut Ui,
     p: Palette,
     m: DensityMetrics,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<R> {
-    egui::Frame::new()
+    let ir = egui::Frame::new()
         .fill(p.bg_surface)
         .stroke(Stroke::new(1.0, p.border_subtle))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(WIN10_RADIUS)
         .inner_margin(egui::Margin::same(m.card_pad))
-        .show(ui, |ui| ui.vertical(add_contents).inner)
+        .show(ui, |ui| ui.vertical(add_contents).inner);
+    paint_reveal_highlight(ui, ir.response.rect, p, false, false);
+    ir
 }
 
-/// 精确视觉居中按钮（带五态、2px 键盘焦点外描边、AccessKit 中文无障碍名称）
+/// Win10 直角扁平按钮（0px 圆角 + Reveal Highlight 探照灯高光 + 静息 1px / 聚焦与激活 2px 强调色实线边框）
 pub fn styled_button(
     ui: &mut Ui,
     p: Palette,
@@ -49,9 +178,9 @@ pub fn styled_button(
         .painter()
         .layout_no_wrap(label.to_owned(), font_id.clone(), Color32::WHITE);
     let pad_x = if matches!(kind, ButtonKind::Primary) {
-        18.0
+        16.0
     } else {
-        14.0
+        12.0
     };
     let min_w = (galley.size().x + pad_x * 2.0).max(68.0);
     let width = if full_width {
@@ -92,7 +221,7 @@ pub fn styled_button(
                     } else {
                         p.bg_control
                     };
-                    let bd = if hovered || pressed {
+                    let bd = if hovered {
                         p.border_strong
                     } else {
                         p.border_control
@@ -107,7 +236,12 @@ pub fn styled_button(
                     } else {
                         Color32::TRANSPARENT
                     };
-                    (bg, Color32::TRANSPARENT, p.text_primary)
+                    let bd = if hovered {
+                        p.border_control
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    (bg, bd, p.text_primary)
                 }
                 ButtonKind::Danger => {
                     let bg = if pressed || hovered {
@@ -120,22 +254,19 @@ pub fn styled_button(
             }
         };
 
-        let painter = ui.painter();
-        painter.rect(
-            rect,
-            CornerRadius::same(4),
-            bg,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
+        // Win10 规则：静息 1px 实线边框，聚焦或按下激活直接加粗为 2px 强调色实线
+        let stroke = if enabled && (focused || pressed) {
+            Stroke::new(2.0, p.accent_primary)
+        } else {
+            Stroke::new(1.0, border)
+        };
 
-        if focused {
-            painter.rect_stroke(
-                rect.expand(2.5),
-                CornerRadius::same(6),
-                Stroke::new(2.0, p.focus_ring),
-                StrokeKind::Outside,
-            );
+        let painter = ui.painter();
+        painter.rect(rect, WIN10_RADIUS, bg, stroke, StrokeKind::Inside);
+
+        if enabled {
+            let on_accent = matches!(kind, ButtonKind::Primary | ButtonKind::Danger);
+            paint_reveal_highlight(ui, rect, p, true, on_accent);
         }
 
         // Align2::CENTER_CENTER 直接按字形包围盒居中，彻底消除中文字形上下偏斜
@@ -149,7 +280,7 @@ pub fn styled_button(
     }
 }
 
-/// 左侧导航项（完整五态 + 可选左侧 3px 选中指示条 + 窄栏居中精简排版 + AccessKit 完整中文语义）
+/// Win10 左侧导航项（0px 直角 + 低透明度中性色选中底纹 + 贴边 4px 直角强调色指示条 + Reveal Highlight）
 #[allow(clippy::too_many_arguments)]
 pub fn nav_item(
     ui: &mut Ui,
@@ -187,7 +318,7 @@ pub fn nav_item(
         } else if pressed {
             (p.bg_pressed, p.text_primary)
         } else if selected {
-            (p.bg_selected, p.text_primary)
+            (p.bg_nav_selected, p.text_primary)
         } else if hovered {
             (p.bg_hover, p.text_primary)
         } else {
@@ -195,27 +326,31 @@ pub fn nav_item(
         };
 
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(6), bg);
+        painter.rect_filled(rect, WIN10_RADIUS, bg);
+
+        if enabled {
+            paint_reveal_highlight(ui, rect, p, true, false);
+        }
 
         if selected && draw_indicator {
-            let ind_h = 18.0;
+            let ind_h = (rect.height() - 12.0).max(16.0);
             let ind_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.left() + 4.0, rect.center().y - ind_h / 2.0),
-                Vec2::new(3.0, ind_h),
+                egui::pos2(rect.left(), rect.center().y - ind_h / 2.0),
+                Vec2::new(4.0, ind_h),
             );
             painter.rect_filled(
                 ind_rect,
-                CornerRadius::same(2),
+                WIN10_RADIUS,
                 if enabled { p.accent_primary } else { p.text_disabled },
             );
         }
 
         if focused {
             painter.rect_stroke(
-                rect.expand(2.0),
-                CornerRadius::same(7),
-                Stroke::new(2.0, p.focus_ring),
-                StrokeKind::Outside,
+                rect,
+                WIN10_RADIUS,
+                Stroke::new(2.0, p.accent_primary),
+                StrokeKind::Inside,
             );
         }
 
@@ -234,7 +369,7 @@ pub fn nav_item(
             );
         } else {
             painter.text(
-                egui::pos2(rect.left() + 18.0, rect.center().y),
+                egui::pos2(rect.left() + 16.0, rect.center().y),
                 Align2::LEFT_CENTER,
                 display_label,
                 FontId::proportional(font_size),
@@ -255,7 +390,7 @@ pub fn nav_item(
     }
 }
 
-/// 分段选择控件（完整五态 + 水平与垂直双居中 + AccessKit 语义）
+/// Win10 分段选择控件（0px 直角 + Reveal Highlight + 2px 聚焦强调边框）
 pub fn segment_bar<T: Copy + PartialEq>(
     ui: &mut Ui,
     p: Palette,
@@ -268,8 +403,8 @@ pub fn segment_bar<T: Copy + PartialEq>(
     let enabled = ui.is_enabled();
     egui::Frame::new()
         .fill(if enabled { p.bg_control_alt } else { p.bg_disabled })
-        .stroke(Stroke::new(1.0, p.border_subtle))
-        .corner_radius(CornerRadius::same(6))
+        .stroke(Stroke::new(1.0, p.border_control))
+        .corner_radius(WIN10_RADIUS)
         .inner_margin(egui::Margin::same(2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -282,7 +417,7 @@ pub fn segment_bar<T: Copy + PartialEq>(
                         font_id.clone(),
                         p.text_primary,
                     );
-                    let size = Vec2::new((galley.size().x + 22.0).max(52.0), m.control_height - 6.0);
+                    let size = Vec2::new((galley.size().x + 20.0).max(52.0), m.control_height - 6.0);
                     let sense = if enabled { Sense::click() } else { Sense::hover() };
                     let (rect, resp) = ui.allocate_exact_size(size, sense);
                     resp.widget_info(|| {
@@ -310,31 +445,26 @@ pub fn segment_bar<T: Copy + PartialEq>(
                             } else {
                                 (Color32::TRANSPARENT, Stroke::NONE, p.text_disabled)
                             }
-                        } else if pressed {
+                        } else if focused || pressed {
                             (
-                                p.bg_pressed,
-                                Stroke::new(1.0, p.border_strong),
-                                p.text_primary,
+                                if selected { p.accent_primary } else { p.bg_pressed },
+                                Stroke::new(2.0, p.accent_primary),
+                                if selected { p.text_on_accent } else { p.text_primary },
                             )
                         } else if selected {
                             (
-                                p.bg_surface,
-                                Stroke::new(1.0, p.border_control),
-                                p.text_primary,
+                                p.accent_primary,
+                                Stroke::new(1.0, p.accent_primary),
+                                p.text_on_accent,
                             )
                         } else if hovered {
                             (p.bg_hover, Stroke::NONE, p.text_primary)
                         } else {
                             (Color32::TRANSPARENT, Stroke::NONE, p.text_secondary)
                         };
-                        painter.rect(rect, CornerRadius::same(4), bg, stroke, StrokeKind::Inside);
-                        if focused {
-                            painter.rect_stroke(
-                                rect.expand(2.0),
-                                CornerRadius::same(5),
-                                Stroke::new(2.0, p.focus_ring),
-                                StrokeKind::Outside,
-                            );
+                        painter.rect(rect, WIN10_RADIUS, bg, stroke, StrokeKind::Inside);
+                        if enabled {
+                            paint_reveal_highlight(ui, rect, p, true, selected);
                         }
                         painter.text(rect.center(), Align2::CENTER_CENTER, label, font_id, fg);
                     }
@@ -416,9 +546,9 @@ pub fn toggle_switch(
 
         painter.rect(
             track_rect,
-            CornerRadius::same(11),
+            WIN10_RADIUS,
             track_bg,
-            Stroke::new(1.0, track_border),
+            Stroke::new(if *checked { 1.0 } else { 2.0 }, track_border),
             StrokeKind::Inside,
         );
 
@@ -428,17 +558,21 @@ pub fn toggle_switch(
             0.10
         };
         let t = ui.ctx().animate_bool_with_time(response.id, *checked, anim_secs);
-        let thumb_r = if pressed { 7.5 } else { 7.0 };
-        let x_off = track_rect.left() + 4.0 + 7.0;
-        let x_on = track_rect.right() - 4.0 - 7.0;
+        let thumb_s = if pressed { 13.0 } else { 11.0 };
+        let x_off = track_rect.left() + 4.0 + thumb_s * 0.5;
+        let x_on = track_rect.right() - 4.0 - thumb_s * 0.5;
         let thumb_x = egui::lerp(x_off..=x_on, t);
-        painter.circle_filled(egui::pos2(thumb_x, track_rect.center().y), thumb_r, thumb_fill);
+        let thumb_rect = egui::Rect::from_center_size(
+            egui::pos2(thumb_x, track_rect.center().y),
+            Vec2::splat(thumb_s),
+        );
+        painter.rect_filled(thumb_rect, WIN10_RADIUS, thumb_fill);
 
         if focused {
             painter.rect_stroke(
-                track_rect.expand(2.5),
-                CornerRadius::same(13),
-                Stroke::new(2.0, p.focus_ring),
+                track_rect.expand(3.0),
+                WIN10_RADIUS,
+                Stroke::new(2.0, p.accent_primary),
                 StrokeKind::Outside,
             );
         }
@@ -470,7 +604,7 @@ pub fn status_badge(ui: &mut Ui, p: Palette, m: DensityMetrics, text: &str, kind
     if ui.is_rect_visible(rect) {
         ui.painter().rect(
             rect,
-            CornerRadius::same(4),
+            WIN10_RADIUS,
             bg,
             Stroke::new(1.0, bd),
             StrokeKind::Inside,
@@ -502,8 +636,8 @@ pub fn status_banner(
     egui::Frame::new()
         .fill(bg)
         .stroke(Stroke::new(1.0, bd))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(14, 10))
+        .corner_radius(WIN10_RADIUS)
+        .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
@@ -578,7 +712,7 @@ pub fn workbench_task_header(ui: &mut Ui, p: Palette, m: DensityMetrics, width: 
     if ui.is_rect_visible(rect) {
         let cols = workbench_cols(rect);
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(5), p.bg_canvas);
+        painter.rect_filled(rect, WIN10_RADIUS, p.bg_canvas);
         painter.line_segment(
             [rect.left_bottom(), rect.right_bottom()],
             Stroke::new(1.0, p.border_control),
@@ -703,7 +837,7 @@ pub fn workbench_task_row(
         } else if pressed {
             p.bg_pressed
         } else if selected {
-            p.bg_selected
+            p.bg_nav_selected
         } else if hovered {
             p.bg_hover
         } else {
@@ -711,42 +845,38 @@ pub fn workbench_task_row(
         };
         let border = if !enabled {
             p.border_subtle
-        } else if selected {
+        } else if focused || pressed {
             p.accent_primary
-        } else if pressed || hovered {
-            p.border_control
+        } else if hovered {
+            p.border_strong
         } else {
             p.border_subtle
         };
+        let stroke_w = if enabled && (focused || pressed) { 2.0 } else { 1.0 };
 
         let painter = ui.painter();
         painter.rect(
             rect,
-            CornerRadius::same(6),
+            WIN10_RADIUS,
             bg,
-            Stroke::new(1.0, border),
+            Stroke::new(stroke_w, border),
             StrokeKind::Inside,
         );
 
+        if enabled {
+            paint_reveal_highlight(ui, rect, p, true, false);
+        }
+
         if selected {
-            let ind_h = (row_h * 0.48).round();
+            let ind_h = (row_h - 12.0).max(20.0);
             let ind_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.left() + 4.0, rect.center().y - ind_h * 0.5),
-                Vec2::new(3.0, ind_h),
+                egui::pos2(rect.left(), rect.center().y - ind_h * 0.5),
+                Vec2::new(4.0, ind_h),
             );
             painter.rect_filled(
                 ind_rect,
-                CornerRadius::same(2),
+                WIN10_RADIUS,
                 if enabled { p.accent_primary } else { p.text_disabled },
-            );
-        }
-
-        if focused {
-            painter.rect_stroke(
-                rect.expand(2.0),
-                CornerRadius::same(7),
-                Stroke::new(2.0, p.focus_ring),
-                StrokeKind::Outside,
             );
         }
 
@@ -820,7 +950,7 @@ pub fn workbench_task_row(
         );
         painter.rect(
             badge_rect,
-            CornerRadius::same(4),
+            WIN10_RADIUS,
             badge_bg,
             Stroke::new(1.0, badge_bd),
             StrokeKind::Inside,
@@ -940,11 +1070,12 @@ pub fn principle_card_row(
                 if ui.is_rect_visible(rect) {
                     ui.painter().rect(
                         rect,
-                        CornerRadius::same(8),
+                        WIN10_RADIUS,
                         p.bg_surface,
                         Stroke::new(1.0, p.border_subtle),
                         StrokeKind::Inside,
                     );
+                    paint_reveal_highlight(ui, rect, p, true, false);
 
                     let block_h = tg.size().y + title_gap + dg.size().y;
                     let top_y = (rect.center().y - block_h * 0.5).round();
@@ -1057,22 +1188,15 @@ pub fn styled_dropdown(
             (bg, border, p.text_primary, arrow)
         };
 
+        let stroke = if enabled && (focused || pressed || now_open) {
+            Stroke::new(2.0, p.accent_primary)
+        } else {
+            Stroke::new(1.0, border)
+        };
         let painter = ui.painter();
-        painter.rect(
-            rect,
-            CornerRadius::same(4),
-            bg,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-
-        if focused {
-            painter.rect_stroke(
-                rect.expand(2.5),
-                CornerRadius::same(6),
-                Stroke::new(2.0, p.focus_ring),
-                StrokeKind::Outside,
-            );
+        painter.rect(rect, WIN10_RADIUS, bg, stroke, StrokeKind::Inside);
+        if enabled {
+            paint_reveal_highlight(ui, rect, p, true, false);
         }
 
         // 左侧当前选项文字（严格裁剪不碰右侧箭头）
@@ -1122,13 +1246,13 @@ pub fn styled_dropdown(
                 egui::Frame::new()
                     .fill(p.bg_surface)
                     .stroke(Stroke::new(1.0, p.border_control))
-                    .corner_radius(CornerRadius::same(6))
+                    .corner_radius(WIN10_RADIUS)
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             let row_w = popup_width - 8.0;
-                            let row_h = (m.control_height - 2.0).max(28.0);
+                            let row_h = (m.control_height - 2.0).max(26.0);
                             for &opt in options {
                                 let is_sel = *current == opt;
                                 let (r, resp) = ui.allocate_exact_size(
@@ -1149,30 +1273,31 @@ pub fn styled_dropdown(
                                     let row_bg = if resp.is_pointer_button_down_on() {
                                         p.bg_pressed
                                     } else if is_sel {
-                                        p.bg_selected
+                                        p.bg_nav_selected
                                     } else if resp.hovered() {
                                         p.bg_hover
                                     } else {
                                         Color32::TRANSPARENT
                                     };
-                                    pnt.rect_filled(r, CornerRadius::same(4), row_bg);
+                                    pnt.rect_filled(r, WIN10_RADIUS, row_bg);
+                                    paint_reveal_highlight(ui, r, p, true, false);
                                     if resp.has_focus() {
                                         pnt.rect_stroke(
-                                            r.expand(1.5),
-                                            CornerRadius::same(5),
-                                            Stroke::new(2.0, p.focus_ring),
-                                            StrokeKind::Outside,
+                                            r,
+                                            WIN10_RADIUS,
+                                            Stroke::new(2.0, p.accent_primary),
+                                            StrokeKind::Inside,
                                         );
                                     }
                                     if is_sel {
-                                        let ind_h = 14.0;
+                                        let ind_h = (row_h - 8.0).max(14.0);
                                         let ind_rect = egui::Rect::from_min_size(
-                                            egui::pos2(r.left() + 4.0, r.center().y - ind_h * 0.5),
-                                            Vec2::new(3.0, ind_h),
+                                            egui::pos2(r.left(), r.center().y - ind_h * 0.5),
+                                            Vec2::new(4.0, ind_h),
                                         );
                                         pnt.rect_filled(
                                             ind_rect,
-                                            CornerRadius::same(2),
+                                            WIN10_RADIUS,
                                             p.accent_primary,
                                         );
                                     }
@@ -1311,23 +1436,31 @@ pub fn styled_slider(
         let painter = ui.painter();
         painter.rect(
             rail_rect,
-            CornerRadius::same(3),
+            WIN10_RADIUS,
             rail_fill,
             Stroke::new(1.0, rail_border),
             StrokeKind::Inside,
         );
-        painter.rect_filled(active_rect, CornerRadius::same(3), active_fill);
+        painter.rect_filled(active_rect, WIN10_RADIUS, active_fill);
 
-        let draw_r = if pressed || hovered { thumb_r + 1.0 } else { thumb_r };
-        let thumb_center = egui::pos2(thumb_x, cy);
+        // Win10 MDL2 利落直角垂直滑钮（8×20）
+        let thumb_w = if pressed || hovered { 10.0 } else { 8.0 };
+        let thumb_h = if pressed || hovered { 22.0 } else { 20.0 };
+        let thumb_rect = egui::Rect::from_center_size(egui::pos2(thumb_x, cy), Vec2::new(thumb_w, thumb_h));
         if focused {
-            painter.circle_stroke(thumb_center, draw_r + 3.0, Stroke::new(2.0, p.focus_ring));
+            painter.rect_stroke(
+                thumb_rect.expand(2.0),
+                WIN10_RADIUS,
+                Stroke::new(2.0, p.accent_primary),
+                StrokeKind::Outside,
+            );
         }
-        painter.circle(
-            thumb_center,
-            draw_r,
-            if enabled { p.bg_surface } else { p.bg_disabled },
-            Stroke::new(2.2, thumb_ring),
+        painter.rect(
+            thumb_rect,
+            WIN10_RADIUS,
+            if enabled { thumb_ring } else { p.bg_disabled },
+            Stroke::new(1.0, thumb_ring),
+            StrokeKind::Inside,
         );
     }
 
@@ -1414,11 +1547,12 @@ pub fn status_banner_grid(
                 if ui.is_rect_visible(rect) {
                     ui.painter().rect(
                         rect,
-                        CornerRadius::same(6),
+                        WIN10_RADIUS,
                         bg,
                         Stroke::new(1.0, bd),
                         StrokeKind::Inside,
                     );
+                    paint_reveal_highlight(ui, rect, p, false, false);
                     let block_h = tg.size().y + title_gap + dg.size().y;
                     let top_y = (rect.center().y - block_h * 0.5).round();
                     let left_x = (rect.left() + pad_x).round();
@@ -1665,7 +1799,7 @@ pub fn centered_modal(
             egui::Frame::new()
                 .fill(p.bg_surface)
                 .stroke(Stroke::new(1.0, p.border_control))
-                .corner_radius(CornerRadius::same(10))
+                .corner_radius(WIN10_RADIUS)
                 .inner_margin(egui::Margin::same(20))
                 .show(ui, |ui| {
                     let inner_w = (cur_w - 40.0).max(260.0);

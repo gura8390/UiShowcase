@@ -1,9 +1,9 @@
 [package]
 name = "ui-showcase"
-version = "0.0.2-p3"
+version = "0.0.3-preview"
 edition = "2024"
 rust-version = "1.95"
-description = "澄明原生工具风 Rust + egui Windows 桌面 UI 设计规范交互展示应用"
+description = "Win10 (MDL2 + Fluent 1) Rust + egui Windows 桌面 UI 风格预览与交互展示应用"
 
 [[bin]]
 name = "UiShowcase"

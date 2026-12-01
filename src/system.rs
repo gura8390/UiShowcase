@@ -422,12 +422,22 @@ pub fn apply_titlebar_theme(hwnd_raw: isize, dark: bool) {
         return;
     }
     let val: i32 = if dark { 1 } else { 0 };
+    // Win10 风格：在 Windows 11 上强制禁用 DWM 窗口外框圆角（DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1）
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_DONOTROUND: u32 = 1;
+    let corner_pref: u32 = DWMWCP_DONOTROUND;
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd_raw as HWND,
             DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
             (&val as *const i32).cast(),
             std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd_raw as HWND,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&corner_pref as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
         );
     }
 }

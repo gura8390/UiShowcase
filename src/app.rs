@@ -6,13 +6,16 @@ use crate::system::{
     TrayController, TrayEvent, apply_titlebar_theme, get_autostart_command, is_autostart_enabled,
     load_icon_rgba_for_texture, set_autostart_enabled,
 };
-use crate::theme::{DensityMetrics, Palette, apply_theme, hex_color, resolve_palette, setup_fonts};
-use crate::widgets::{
-    ButtonKind, StatusKind, centered_modal, equal_height_card_pair, nav_item, principle_card_row,
-    segment_bar, status_badge, status_banner, status_banner_grid, styled_button, styled_dropdown,
-    styled_slider, surface_card, toggle_switch, workbench_task_header, workbench_task_row,
+use crate::theme::{
+    DensityMetrics, Palette, WIN10_RADIUS, apply_theme, hex_color, resolve_palette, setup_fonts,
 };
-use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, ViewportCommand};
+use crate::widgets::{
+    ButtonKind, StatusKind, centered_modal, equal_height_card_pair, nav_item,
+    paint_reveal_highlight, principle_card_row, segment_bar, status_badge, status_banner,
+    status_banner_grid, styled_button, styled_dropdown, styled_slider, surface_card,
+    toggle_switch, workbench_task_header, workbench_task_row,
+};
+use eframe::egui::{self, Color32, RichText, Stroke, ViewportCommand};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -58,9 +61,9 @@ impl Page {
 
     fn subtitle(self) -> &'static str {
         match self {
-            Page::Overview => "展示「澄明原生工具风 · Rust + egui」语义色板、排版层级与 OpenGL 原生清晰渲染",
-            Page::Workbench => "模拟真实 Windows 桌面核查工具工作台：工具栏、列表、详情面板、任务进度与空状态",
-            Page::Controls => "完整演示五态按钮、内联校验错误、开关、分段选择、下拉框、滑块及键盘焦点外描边",
+            Page::Overview => "展示「Win10 (MDL2 + Fluent 1) · v0.0.3-预览」0px 直角栅格、Reveal 探照灯高光与微软状态语义色",
+            Page::Workbench => "模拟真实 Windows 桌面核查工具工作台：4px 栅格工具栏、直角列表、详情面板、任务进度与空状态",
+            Page::Controls => "完整演示 Reveal 探照灯高光、1px 静息 / 2px 聚焦实线边框、内联校验与经典微软状态语义色",
         }
     }
 }
@@ -468,7 +471,7 @@ impl ShowcaseApp {
                                 .color(p.text_primary),
                         );
                         ui.label(
-                            RichText::new("Rust + egui 原生工具风")
+                            RichText::new("Win10 · MDL2 + Fluent 1")
                                 .size(m.caption_size)
                                 .color(p.text_muted),
                         );
@@ -505,7 +508,7 @@ impl ShowcaseApp {
                 ui.add_space(4.0);
             }
 
-            // 左侧 3px 品牌强调色指示条沿导航项平滑跟滑（140ms ease-out cubic，减少动画时 0ms）
+            // Win10 左侧贴边 4px 直角强调色色块条（沿导航项 140ms 平滑跟滑，减少动画时 0ms）
             if let Some(rect) = active_rect {
                 let target_y = rect.center().y;
                 let cur_y = if crate::system::prefers_reduced_motion() {
@@ -524,13 +527,13 @@ impl ShowcaseApp {
                 };
                 self.nav_indicator_last_y = Some(cur_y);
 
-                let ind_h = 18.0;
+                let ind_h = (rect.height() - 12.0).max(16.0);
                 let ind_rect = egui::Rect::from_min_size(
-                    egui::pos2(rect.left() + 4.0, cur_y - ind_h / 2.0),
-                    egui::vec2(3.0, ind_h),
+                    egui::pos2(rect.left(), cur_y - ind_h / 2.0),
+                    egui::vec2(4.0, ind_h),
                 );
                 ui.painter()
-                    .rect_filled(ind_rect, CornerRadius::same(2), p.accent_primary);
+                    .rect_filled(ind_rect, WIN10_RADIUS, p.accent_primary);
             }
 
             if let Some(pg) = next_page {
@@ -612,27 +615,27 @@ impl ShowcaseApp {
     }
 
     fn render_overview(&self, ui: &mut egui::Ui, p: Palette, m: DensityMetrics) {
-        // 4 个核心原则卡片（统一测高锁定精确等宽等高 + 内容视觉水平与垂直双居中）
+        // 4 个核心原则卡片（Win10 MDL2 + Fluent 1 四大特征，等宽等高 + Reveal 探照灯高光）
         principle_card_row(
             ui,
             p,
             m,
             &[
                 (
-                    "01 · GPU 锐利字体",
-                    "基于 Rust + egui 按真实物理分辨率光栅化字形图集，高分屏清晰无虚边。",
+                    "01 · 0px 纯直角与 4px 栅格",
+                    "全局锁定 0px 直角与 4px 基础栅格，常规控件高度 32px（标准）/ 26px（紧凑）。",
                 ),
                 (
-                    "02 · 色阶与细线分层",
-                    "常规内容区依靠背景色差与 1px 细边框自然分区，全局克制无重阴影。",
+                    "02 · Reveal 探照灯高光",
+                    "鼠标靠近或悬停按钮与卡片时，边框与表面随指针坐标泛起径向微光，移开即灭。",
                 ),
                 (
-                    "03 · 语义双主题",
-                    "全界面由语义色板驱动，支持一键切换浅色、深色、强调色与双密度。",
+                    "03 · 1px 静息 / 2px 聚焦",
+                    "静息态统一 1px 实线轮廓，聚焦或激活直接加粗为 2px 强调色实线，利落直观。",
                 ),
                 (
-                    "04 · 居中与无障碍",
-                    "全部控件内置精确几何居中与 2px 焦点环，经 AccessKit 暴露无障碍树。",
+                    "04 · 经典微软状态语义色",
+                    "采用 Win10 沉稳语义色：就绪 #107C10、警告 #D83B01、错误 #E81123、信息 #0078D4。",
                 ),
             ],
         );
@@ -692,15 +695,15 @@ impl ShowcaseApp {
                             |ui| {
                                 ui.set_width(sw_w);
                                 ui.set_max_width(sw_w);
-                                egui::Frame::new()
+                                let sw_ir = egui::Frame::new()
                                     .fill(p.bg_canvas)
                                     .stroke(Stroke::new(1.0, p.border_subtle))
-                                    .corner_radius(CornerRadius::same(6))
+                                    .corner_radius(WIN10_RADIUS)
                                     .inner_margin(egui::Margin::same(12))
                                     .show(ui, |ui| {
                                         ui.set_width(sw_inner_w);
                                         ui.set_max_width(sw_inner_w);
-                                        ui.set_min_height(66.0);
+                                        ui.set_min_height(64.0);
                                         ui.horizontal_top(|ui| {
                                             ui.spacing_mut().item_spacing.x = 10.0;
                                             let (box_rect, _) = ui.allocate_exact_size(
@@ -709,7 +712,7 @@ impl ShowcaseApp {
                                             );
                                             ui.painter().rect(
                                                 box_rect,
-                                                CornerRadius::same(4),
+                                                WIN10_RADIUS,
                                                 color,
                                                 Stroke::new(1.0, p.border_control),
                                                 egui::StrokeKind::Inside,
@@ -757,6 +760,7 @@ impl ShowcaseApp {
                                             );
                                         });
                                     });
+                                paint_reveal_highlight(ui, sw_ir.response.rect, p, true, false);
                             },
                         );
                     }
@@ -836,7 +840,7 @@ impl ShowcaseApp {
                 egui::Frame::new()
                     .fill(p.bg_canvas)
                     .stroke(Stroke::new(1.0, p.border_subtle))
-                    .corner_radius(CornerRadius::same(6))
+                    .corner_radius(WIN10_RADIUS)
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
                         egui::ScrollArea::horizontal()
@@ -1084,6 +1088,7 @@ impl ShowcaseApp {
                         let bar = egui::ProgressBar::new(self.scan_progress)
                             .desired_width(180.0)
                             .desired_height(8.0)
+                            .corner_radius(WIN10_RADIUS)
                             .fill(p.accent_primary);
                         ui.add(bar);
                     });
@@ -1378,8 +1383,8 @@ impl ShowcaseApp {
             egui::Frame::new()
                 .fill(p.bg_canvas)
                 .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::symmetric(12, 9))
+                .corner_radius(WIN10_RADIUS)
+                .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
@@ -1438,6 +1443,14 @@ impl ShowcaseApp {
                     .desired_width((inner_w - 22.0).max(140.0))
                     .margin(egui::vec2(10.0, 8.0));
                 let resp = ui.add(edit);
+                if resp.has_focus() {
+                    ui.painter().rect_stroke(
+                        resp.rect,
+                        WIN10_RADIUS,
+                        Stroke::new(2.0, p.accent_primary),
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 resp.widget_info(|| {
                     egui::WidgetInfo::labeled(
                         egui::WidgetType::TextEdit,
@@ -1786,10 +1799,10 @@ impl ShowcaseApp {
                         m,
                         &mut ac,
                         &[
-                            (AccentPreset::Blue, "澄明蓝"),
-                            (AccentPreset::Teal, "青瓷绿"),
-                            (AccentPreset::Indigo, "暮山紫"),
-                            (AccentPreset::Amber, "琥珀金"),
+                            (AccentPreset::Blue, "微软蓝"),
+                            (AccentPreset::Teal, "孔雀青"),
+                            (AccentPreset::Indigo, "鸢尾紫"),
+                            (AccentPreset::Amber, "琥珀橙"),
                         ],
                         "强调色",
                     ) {
@@ -1910,8 +1923,8 @@ impl ShowcaseApp {
             egui::Frame::new()
                 .fill(p.bg_canvas)
                 .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::symmetric(12, 10))
+                .corner_radius(WIN10_RADIUS)
+                .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
@@ -1992,13 +2005,13 @@ impl ShowcaseApp {
                             ui,
                             p,
                             m,
-                            &format!("v{}", env!("CARGO_PKG_VERSION")),
+                            "v0.0.3-预览",
                             StatusKind::Info,
                         );
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("基于 Rust + egui（eframe + OpenGL glow 后端 + AccessKit 无障碍桥接）构建，按真实物理像素 1:1 光栅化高分字形图集，原生支持方正公文楷体与微软雅黑 UI 实时切换。")
+                        RichText::new("Win10 (MDL2 + Fluent 1) 风格预览版：0px 纯直角、4px 基础栅格、Reveal 探照灯高光、1px 静息 / 2px 聚焦实线边框与经典微软状态语义色，基于 Rust + eframe (OpenGL glow) + AccessKit 构建。")
                             .size(m.body_size)
                             .color(p.text_secondary),
                     );
@@ -2039,8 +2052,8 @@ impl ShowcaseApp {
             egui::Frame::new()
                 .fill(p.bg_canvas)
                 .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::same(14))
+                .corner_radius(WIN10_RADIUS)
+                .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(
