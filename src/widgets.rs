@@ -29,7 +29,7 @@ pub fn surface_card<R>(
     egui::Frame::new()
         .fill(p.bg_surface)
         .stroke(Stroke::new(1.0, p.border_subtle))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::ZERO)
         .inner_margin(egui::Margin::same(m.card_pad))
         .show(ui, |ui| ui.vertical(add_contents).inner)
 }
@@ -123,7 +123,7 @@ pub fn styled_button(
         let painter = ui.painter();
         painter.rect(
             rect,
-            CornerRadius::same(4),
+            CornerRadius::ZERO,
             bg,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
@@ -132,7 +132,7 @@ pub fn styled_button(
         if focused {
             painter.rect_stroke(
                 rect.expand(2.5),
-                CornerRadius::same(6),
+                CornerRadius::ZERO,
                 Stroke::new(2.0, p.focus_ring),
                 StrokeKind::Outside,
             );
@@ -195,7 +195,7 @@ pub fn nav_item(
         };
 
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(6), bg);
+        painter.rect_filled(rect, CornerRadius::ZERO, bg);
 
         if selected && draw_indicator {
             let ind_h = 18.0;
@@ -205,7 +205,7 @@ pub fn nav_item(
             );
             painter.rect_filled(
                 ind_rect,
-                CornerRadius::same(2),
+                CornerRadius::ZERO,
                 if enabled { p.accent_primary } else { p.text_disabled },
             );
         }
@@ -213,7 +213,7 @@ pub fn nav_item(
         if focused {
             painter.rect_stroke(
                 rect.expand(2.0),
-                CornerRadius::same(7),
+                CornerRadius::ZERO,
                 Stroke::new(2.0, p.focus_ring),
                 StrokeKind::Outside,
             );
@@ -269,7 +269,7 @@ pub fn segment_bar<T: Copy + PartialEq>(
     egui::Frame::new()
         .fill(if enabled { p.bg_control_alt } else { p.bg_disabled })
         .stroke(Stroke::new(1.0, p.border_subtle))
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::ZERO)
         .inner_margin(egui::Margin::same(2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -327,11 +327,11 @@ pub fn segment_bar<T: Copy + PartialEq>(
                         } else {
                             (Color32::TRANSPARENT, Stroke::NONE, p.text_secondary)
                         };
-                        painter.rect(rect, CornerRadius::same(4), bg, stroke, StrokeKind::Inside);
+                        painter.rect(rect, CornerRadius::ZERO, bg, stroke, StrokeKind::Inside);
                         if focused {
                             painter.rect_stroke(
                                 rect.expand(2.0),
-                                CornerRadius::same(5),
+                                CornerRadius::ZERO,
                                 Stroke::new(2.0, p.focus_ring),
                                 StrokeKind::Outside,
                             );
@@ -354,7 +354,7 @@ pub fn segment_bar<T: Copy + PartialEq>(
     changed
 }
 
-/// 现代拨动开关（完整五态 + 100ms 顺滑圆点动效且尊重系统减少动画 + 窄窗自动换行防溢出 + AccessKit 语义）
+/// 现代拨动开关（完整五态 + 100ms 顺滑方块拨块动效且尊重系统减少动画 + 窄窗自动换行防溢出 + AccessKit 语义）
 pub fn toggle_switch(
     ui: &mut Ui,
     p: Palette,
@@ -416,7 +416,7 @@ pub fn toggle_switch(
 
         painter.rect(
             track_rect,
-            CornerRadius::same(11),
+            CornerRadius::ZERO,
             track_bg,
             Stroke::new(1.0, track_border),
             StrokeKind::Inside,
@@ -432,12 +432,17 @@ pub fn toggle_switch(
         let x_off = track_rect.left() + 4.0 + 7.0;
         let x_on = track_rect.right() - 4.0 - 7.0;
         let thumb_x = egui::lerp(x_off..=x_on, t);
-        painter.circle_filled(egui::pos2(thumb_x, track_rect.center().y), thumb_r, thumb_fill);
+        // Win10 方块观感：开关拨块为 0px 直角方块，宽度随按下微扩 0.5pt。
+        let thumb_rect = egui::Rect::from_center_size(
+            egui::pos2(thumb_x, track_rect.center().y),
+            Vec2::splat(thumb_r * 2.0),
+        );
+        painter.rect_filled(thumb_rect, CornerRadius::ZERO, thumb_fill);
 
         if focused {
             painter.rect_stroke(
                 track_rect.expand(2.5),
-                CornerRadius::same(13),
+                CornerRadius::ZERO,
                 Stroke::new(2.0, p.focus_ring),
                 StrokeKind::Outside,
             );
@@ -458,7 +463,7 @@ pub fn toggle_switch(
     }
 }
 
-/// 语义状态徽章（视觉居中胶囊；非交互展示标签允许拖选复制）
+/// 语义状态徽章（视觉居中直角块；非交互展示标签允许拖选复制）
 pub fn status_badge(ui: &mut Ui, p: Palette, m: DensityMetrics, text: &str, kind: StatusKind) {
     let (fg, bg, bd) = status_colors(p, kind);
     let font_id = FontId::proportional(m.caption_size);
@@ -470,7 +475,7 @@ pub fn status_badge(ui: &mut Ui, p: Palette, m: DensityMetrics, text: &str, kind
     if ui.is_rect_visible(rect) {
         ui.painter().rect(
             rect,
-            CornerRadius::same(4),
+            CornerRadius::ZERO,
             bg,
             Stroke::new(1.0, bd),
             StrokeKind::Inside,
@@ -502,7 +507,7 @@ pub fn status_banner(
     egui::Frame::new()
         .fill(bg)
         .stroke(Stroke::new(1.0, bd))
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::ZERO)
         .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.vertical(|ui| {
@@ -578,7 +583,7 @@ pub fn workbench_task_header(ui: &mut Ui, p: Palette, m: DensityMetrics, width: 
     if ui.is_rect_visible(rect) {
         let cols = workbench_cols(rect);
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(5), p.bg_canvas);
+        painter.rect_filled(rect, CornerRadius::ZERO, p.bg_canvas);
         painter.line_segment(
             [rect.left_bottom(), rect.right_bottom()],
             Stroke::new(1.0, p.border_control),
@@ -722,7 +727,7 @@ pub fn workbench_task_row(
         let painter = ui.painter();
         painter.rect(
             rect,
-            CornerRadius::same(6),
+            CornerRadius::ZERO,
             bg,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
@@ -736,7 +741,7 @@ pub fn workbench_task_row(
             );
             painter.rect_filled(
                 ind_rect,
-                CornerRadius::same(2),
+                CornerRadius::ZERO,
                 if enabled { p.accent_primary } else { p.text_disabled },
             );
         }
@@ -744,7 +749,7 @@ pub fn workbench_task_row(
         if focused {
             painter.rect_stroke(
                 rect.expand(2.0),
-                CornerRadius::same(7),
+                CornerRadius::ZERO,
                 Stroke::new(2.0, p.focus_ring),
                 StrokeKind::Outside,
             );
@@ -805,7 +810,7 @@ pub fn workbench_task_row(
             id_color,
         );
 
-        // 列 3：状态胶囊徽章（几何居中）
+            // 列 3：状态方形徽章（几何居中）
         let (fg, badge_bg, badge_bd) = if enabled {
             status_colors(p, kind)
         } else {
@@ -820,7 +825,7 @@ pub fn workbench_task_row(
         );
         painter.rect(
             badge_rect,
-            CornerRadius::same(4),
+            CornerRadius::ZERO,
             badge_bg,
             Stroke::new(1.0, badge_bd),
             StrokeKind::Inside,
@@ -940,7 +945,7 @@ pub fn principle_card_row(
                 if ui.is_rect_visible(rect) {
                     ui.painter().rect(
                         rect,
-                        CornerRadius::same(8),
+                        CornerRadius::ZERO,
                         p.bg_surface,
                         Stroke::new(1.0, p.border_subtle),
                         StrokeKind::Inside,
@@ -1060,7 +1065,7 @@ pub fn styled_dropdown(
         let painter = ui.painter();
         painter.rect(
             rect,
-            CornerRadius::same(4),
+            CornerRadius::ZERO,
             bg,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
@@ -1069,7 +1074,7 @@ pub fn styled_dropdown(
         if focused {
             painter.rect_stroke(
                 rect.expand(2.5),
-                CornerRadius::same(6),
+                CornerRadius::ZERO,
                 Stroke::new(2.0, p.focus_ring),
                 StrokeKind::Outside,
             );
@@ -1122,7 +1127,7 @@ pub fn styled_dropdown(
                 egui::Frame::new()
                     .fill(p.bg_surface)
                     .stroke(Stroke::new(1.0, p.border_control))
-                    .corner_radius(CornerRadius::same(6))
+                    .corner_radius(CornerRadius::ZERO)
                     .inner_margin(egui::Margin::same(4))
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
@@ -1155,11 +1160,11 @@ pub fn styled_dropdown(
                                     } else {
                                         Color32::TRANSPARENT
                                     };
-                                    pnt.rect_filled(r, CornerRadius::same(4), row_bg);
+                                    pnt.rect_filled(r, CornerRadius::ZERO, row_bg);
                                     if resp.has_focus() {
                                         pnt.rect_stroke(
                                             r.expand(1.5),
-                                            CornerRadius::same(5),
+                                            CornerRadius::ZERO,
                                             Stroke::new(2.0, p.focus_ring),
                                             StrokeKind::Outside,
                                         );
@@ -1172,7 +1177,7 @@ pub fn styled_dropdown(
                                         );
                                         pnt.rect_filled(
                                             ind_rect,
-                                            CornerRadius::same(2),
+                                            CornerRadius::ZERO,
                                             p.accent_primary,
                                         );
                                     }
@@ -1311,23 +1316,30 @@ pub fn styled_slider(
         let painter = ui.painter();
         painter.rect(
             rail_rect,
-            CornerRadius::same(3),
+            CornerRadius::ZERO,
             rail_fill,
             Stroke::new(1.0, rail_border),
             StrokeKind::Inside,
         );
-        painter.rect_filled(active_rect, CornerRadius::same(3), active_fill);
+        painter.rect_filled(active_rect, CornerRadius::ZERO, active_fill);
 
         let draw_r = if pressed || hovered { thumb_r + 1.0 } else { thumb_r };
         let thumb_center = egui::pos2(thumb_x, cy);
+        let thumb_rect = egui::Rect::from_center_size(thumb_center, Vec2::splat(draw_r * 2.0));
         if focused {
-            painter.circle_stroke(thumb_center, draw_r + 3.0, Stroke::new(2.0, p.focus_ring));
+            painter.rect_stroke(
+                thumb_rect.expand(3.0),
+                CornerRadius::ZERO,
+                Stroke::new(2.0, p.focus_ring),
+                StrokeKind::Outside,
+            );
         }
-        painter.circle(
-            thumb_center,
-            draw_r,
+        painter.rect(
+            thumb_rect,
+            CornerRadius::ZERO,
             if enabled { p.bg_surface } else { p.bg_disabled },
             Stroke::new(2.2, thumb_ring),
+            StrokeKind::Inside,
         );
     }
 
@@ -1414,7 +1426,7 @@ pub fn status_banner_grid(
                 if ui.is_rect_visible(rect) {
                     ui.painter().rect(
                         rect,
-                        CornerRadius::same(6),
+                        CornerRadius::ZERO,
                         bg,
                         Stroke::new(1.0, bd),
                         StrokeKind::Inside,
@@ -1665,7 +1677,7 @@ pub fn centered_modal(
             egui::Frame::new()
                 .fill(p.bg_surface)
                 .stroke(Stroke::new(1.0, p.border_control))
-                .corner_radius(CornerRadius::same(10))
+                .corner_radius(CornerRadius::ZERO)
                 .inner_margin(egui::Margin::same(20))
                 .show(ui, |ui| {
                     let inner_w = (cur_w - 40.0).max(260.0);

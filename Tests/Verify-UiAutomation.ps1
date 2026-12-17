@@ -169,8 +169,8 @@ try {
 
     # 3. 验证总览页四张原则卡等宽等高 + 色板网格不重叠 + 字体层级纵向堆叠 + 浅/深色切换
     $pCards = @(
-        (Find-ByName $win "原则卡片：01 · GPU 锐利字体" 3000),
-        (Find-ByName $win "原则卡片：02 · 色阶与细线分层" 3000),
+        (Find-ByName $win "原则卡片：01 · Win10 纯直角方块" 3000),
+        (Find-ByName $win "原则卡片：02 · 澄明升级色板" 3000),
         (Find-ByName $win "原则卡片：03 · 语义双主题" 3000),
         (Find-ByName $win "原则卡片：04 · 居中与无障碍" 3000)
     )
@@ -240,8 +240,8 @@ try {
     if ($hdrSettings.Current.BoundingRectangle.Left -ge $hdrAbout.Current.BoundingRectangle.Left) {
         throw "右上角按钮顺序不符（应为「设置」在左、「关于」在右）"
     }
-    if ($null -eq (Find-ByNameContains $win "#F6F7F9" 3000)) {
-        throw "浅色模式下未读取到 BgCanvas 色值 #F6F7F9"
+    if ($null -eq (Find-ByNameContains $win "#EEF1F6" 3000)) {
+        throw "浅色模式下未读取到 BgCanvas 色值 #EEF1F6"
     }
     Add-Pass "左侧 1:9 分栏、右上角「设置 / 关于」布局与总览页原则卡/色板核验通过（侧栏占比=$([math]::Round($navRatio * 100, 1))%）"
 
@@ -293,8 +293,8 @@ try {
     # 关闭设置弹窗并校验深色色板与紧凑密度高度生效
     Trigger-Control (Find-ByName $win "关闭弹窗" 3000) "关闭设置弹窗"
     Start-Sleep -Milliseconds 300
-    if ($null -eq (Find-ByNameContains $win "#181A1F" 3000)) {
-        throw "设置弹窗切换深色后色板未实时刷新为 #181A1F"
+    if ($null -eq (Find-ByNameContains $win "#0F141B" 3000)) {
+        throw "设置弹窗切换深色后色板未实时刷新为 #0F141B"
     }
     $compactH = [math]::Round((Find-ByName $win "导航：总览与色板").Current.BoundingRectangle.Height, 1)
     if ($compactH -ge ($stdH - 4)) {
@@ -441,7 +441,7 @@ try {
     if ($win.TryGetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern, [ref]$tfObj)) {
         $origW = $win.Current.BoundingRectangle.Width
         $origH = $win.Current.BoundingRectangle.Height
-        $scale = if ($stdH -gt 0) { $stdH / 40.0 } else { 1.0 }
+        $scale = if ($stdH -gt 0) { $stdH / 36.0 } else { 1.0 }
         $minPhysW = [math]::Round(820.0 * $scale)
         $minPhysH = [math]::Round(540.0 * $scale)
         $tfObj.Resize($minPhysW, $minPhysH)
@@ -497,7 +497,7 @@ try {
     $proc2 = Start-IsolatedApp
     $win2 = Find-WindowByPid -pidTarget $proc2.Id
     if ($null -eq $win2) { throw "第二次启动主窗口失败" }
-    if ($null -eq (Find-ByNameContains $win2 "#181A1F" 4000)) {
+    if ($null -eq (Find-ByNameContains $win2 "#0F141B" 4000)) {
         throw "重启后深色主题未实际加载生效"
     }
     Trigger-Control (Find-ByName $win2 "设置" 3000) "重启后打开设置弹窗"

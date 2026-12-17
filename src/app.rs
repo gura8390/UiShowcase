@@ -58,7 +58,7 @@ impl Page {
 
     fn subtitle(self) -> &'static str {
         match self {
-            Page::Overview => "展示「澄明原生工具风 · Rust + egui」语义色板、排版层级与 OpenGL 原生清晰渲染",
+            Page::Overview => "展示「澄明原生工具风 · 预览版」0px 直角语义色板、排版层级与 OpenGL 原生渲染",
             Page::Workbench => "模拟真实 Windows 桌面核查工具工作台：工具栏、列表、详情面板、任务进度与空状态",
             Page::Controls => "完整演示五态按钮、内联校验错误、开关、分段选择、下拉框、滑块及键盘焦点外描边",
         }
@@ -468,7 +468,7 @@ impl ShowcaseApp {
                                 .color(p.text_primary),
                         );
                         ui.label(
-                            RichText::new("Rust + egui 原生工具风")
+                            RichText::new("原生工具风 · 预览版")
                                 .size(m.caption_size)
                                 .color(p.text_muted),
                         );
@@ -530,7 +530,7 @@ impl ShowcaseApp {
                     egui::vec2(3.0, ind_h),
                 );
                 ui.painter()
-                    .rect_filled(ind_rect, CornerRadius::same(2), p.accent_primary);
+                    .rect_filled(ind_rect, CornerRadius::ZERO, p.accent_primary);
             }
 
             if let Some(pg) = next_page {
@@ -619,12 +619,12 @@ impl ShowcaseApp {
             m,
             &[
                 (
-                    "01 · GPU 锐利字体",
-                    "基于 Rust + egui 按真实物理分辨率光栅化字形图集，高分屏清晰无虚边。",
+                    "01 · Win10 纯直角方块",
+                    "全局锁定 0px 圆角，控件、卡片与弹窗均以利落直角和 1px 细线分层。",
                 ),
                 (
-                    "02 · 色阶与细线分层",
-                    "常规内容区依靠背景色差与 1px 细边框自然分区，全局克制无重阴影。",
+                    "02 · 澄明升级色板",
+                    "冷瓷灰画布搭配澄明蓝强调色，深浅双主题与 4 组强调色实时联动。",
                 ),
                 (
                     "03 · 语义双主题",
@@ -695,7 +695,7 @@ impl ShowcaseApp {
                                 egui::Frame::new()
                                     .fill(p.bg_canvas)
                                     .stroke(Stroke::new(1.0, p.border_subtle))
-                                    .corner_radius(CornerRadius::same(6))
+                                    .corner_radius(CornerRadius::ZERO)
                                     .inner_margin(egui::Margin::same(12))
                                     .show(ui, |ui| {
                                         ui.set_width(sw_inner_w);
@@ -709,7 +709,7 @@ impl ShowcaseApp {
                                             );
                                             ui.painter().rect(
                                                 box_rect,
-                                                CornerRadius::same(4),
+                                                CornerRadius::ZERO,
                                                 color,
                                                 Stroke::new(1.0, p.border_control),
                                                 egui::StrokeKind::Inside,
@@ -836,7 +836,7 @@ impl ShowcaseApp {
                 egui::Frame::new()
                     .fill(p.bg_canvas)
                     .stroke(Stroke::new(1.0, p.border_subtle))
-                    .corner_radius(CornerRadius::same(6))
+                    .corner_radius(CornerRadius::ZERO)
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
                         egui::ScrollArea::horizontal()
@@ -1378,7 +1378,7 @@ impl ShowcaseApp {
             egui::Frame::new()
                 .fill(p.bg_canvas)
                 .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::ZERO)
                 .inner_margin(egui::Margin::symmetric(12, 9))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1910,7 +1910,7 @@ impl ShowcaseApp {
             egui::Frame::new()
                 .fill(p.bg_canvas)
                 .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::ZERO)
                 .inner_margin(egui::Margin::symmetric(12, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -1998,7 +1998,7 @@ impl ShowcaseApp {
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("基于 Rust + egui（eframe + OpenGL glow 后端 + AccessKit 无障碍桥接）构建，按真实物理像素 1:1 光栅化高分字形图集，原生支持方正公文楷体与微软雅黑 UI 实时切换。")
+                        RichText::new("当前为「澄明预览版」技术线路：0px 纯直角方块、冷瓷灰语义色板与 Win10 式利落边框。基于 Rust + egui（eframe + OpenGL glow 后端 + AccessKit 无障碍桥接）构建，按真实物理像素 1:1 光栅化高分字形图集，原生支持方正公文楷体与微软雅黑 UI 实时切换。")
                             .size(m.body_size)
                             .color(p.text_secondary),
                     );
@@ -2039,7 +2039,7 @@ impl ShowcaseApp {
             egui::Frame::new()
                 .fill(p.bg_canvas)
                 .stroke(Stroke::new(1.0, p.border_subtle))
-                .corner_radius(CornerRadius::same(6))
+                .corner_radius(CornerRadius::ZERO)
                 .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
