@@ -2,12 +2,13 @@
 
 基于 **Rust + `egui`（`eframe` + OpenGL `glow` 后端 + `AccessKit` 无障碍桥接）** 构建的 Windows 桌面 UI 设计规范交互展示应用，配套工程设计规范 [设计规范草案_澄明原生工具风.md](./设计规范草案_澄明原生工具风.md)。
 
-当前分支属于 **「预览版」技术线路**（`preview/预览版`，版本 `0.0.3-preview.2`），相对 `main` 的 `0.0.2-p3` 稳定线路主要变化：
+当前分支属于 **「预览版」技术线路**（`preview/预览版`，版本 `0.0.3-preview-p2`），相对 `main` 的 `0.0.2-p3` 稳定线路主要变化：
 
 - **Win10 式 0px 纯直角方块**：窗口、卡片、按钮、输入框、下拉弹层、开关、滑块、徽章与弹窗全部取消圆角；
 - **澄明升级色板**：浅色画布 `#EEF1F6` / 深色画布 `#0F141B`，默认强调蓝 `#1F6FEB` / `#5EA6F8`，中性色与边框按冷瓷灰重新推导；
 - **收紧的双密度尺寸**：标准密度控件高 `34 pt`、导航项 `36 pt`，紧凑密度 `28 pt` / `30 pt`；
 - **规范文档改用 `DESIGN.md` 范式**：YAML 令牌区 + Overview / Colors / Typography / Layout / Elevation & Depth / Shapes / Components / Motion / Do's & Don'ts（结构参考 [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md)）。
+- **规范补充（预览版 p2）**：视觉居中与对齐判定、设置表单行防溢出、同组控件样式一致、状态文案最小化与反馈去重、空状态纯净、大型结果集渲染边界，以及参考应用参数的移植边界。
 
 ---
 
