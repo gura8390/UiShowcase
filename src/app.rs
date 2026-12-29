@@ -58,7 +58,7 @@ impl Page {
 
     fn subtitle(self) -> &'static str {
         match self {
-            Page::Overview => "展示「澄明原生工具风 · 预览版」0px 直角语义色板、排版层级与 OpenGL 原生渲染",
+            Page::Overview => "展示「澄明原生工具风」0px 直角语义色板、排版层级与 OpenGL 原生渲染",
             Page::Workbench => "模拟真实 Windows 桌面核查工具工作台：工具栏、列表、详情面板、任务进度与空状态",
             Page::Controls => "完整演示五态按钮、内联校验错误、开关、分段选择、下拉框、滑块及键盘焦点外描边",
         }
@@ -468,7 +468,7 @@ impl ShowcaseApp {
                                 .color(p.text_primary),
                         );
                         ui.label(
-                            RichText::new("原生工具风 · 预览版")
+                            RichText::new("原生工具风")
                                 .size(m.caption_size)
                                 .color(p.text_muted),
                         );
@@ -1998,7 +1998,7 @@ impl ShowcaseApp {
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("当前为「澄明预览版」技术线路：0px 纯直角方块、冷瓷灰语义色板与 Win10 式利落边框。基于 Rust + egui（eframe + OpenGL glow 后端 + AccessKit 无障碍桥接）构建，按真实物理像素 1:1 光栅化高分字形图集，原生支持方正公文楷体与微软雅黑 UI 实时切换。")
+                        RichText::new("当前为「澄明原生工具风」：0px 纯直角方块、冷瓷灰语义色板与 Win10 式利落边框。基于 Rust + egui（eframe + OpenGL glow 后端 + AccessKit 无障碍桥接）构建，按真实物理像素 1:1 光栅化高分字形图集，原生支持方正公文楷体与微软雅黑 UI 实时切换。")
                             .size(m.body_size)
                             .color(p.text_secondary),
                     );

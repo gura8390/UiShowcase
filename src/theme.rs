@@ -2,7 +2,7 @@ use crate::settings::{AccentPreset, DensityMode, FontChoice, ThemeMode};
 use eframe::egui::{self, Color32, CornerRadius, Shadow, Stroke};
 use std::sync::Arc;
 
-/// 澄明预览版：全局 0px 纯直角（Win10 方块观感），所有控件、卡片与弹窗统一使用。
+/// 澄明原生工具风：全局 0px 纯直角（Win10 方块观感），所有控件、卡片与弹窗统一使用。
 pub const SQUARE_RADIUS: CornerRadius = CornerRadius::ZERO;
 
 #[derive(Debug, Clone, Copy)]
