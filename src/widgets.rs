@@ -416,16 +416,56 @@ pub fn toggle_switch(
     checked: &mut bool,
     label: &str,
 ) -> Response {
+    toggle_switch_impl(ui, p, m, checked, label, true)
+}
+
+/// 纯拨动开关（不绘右侧行内标签，用于设置表单「左文右控」右侧控件列，保留完整 AccessKit 无障碍名称）
+pub fn toggle_switch_bare(
+    ui: &mut Ui,
+    p: Palette,
+    m: DensityMetrics,
+    checked: &mut bool,
+    accessible_label: &str,
+) -> Response {
+    toggle_switch_impl(ui, p, m, checked, accessible_label, false)
+}
+
+fn toggle_switch_impl(
+    ui: &mut Ui,
+    p: Palette,
+    m: DensityMetrics,
+    checked: &mut bool,
+    label: &str,
+    show_label: bool,
+) -> Response {
     let enabled = ui.is_enabled();
     let font_id = FontId::proportional(m.body_size);
     let track_w: f32 = 40.0;
     let track_h: f32 = 22.0;
     let gap = 10.0;
-    let max_label_w = (ui.available_width() - track_w - gap - 4.0).max(80.0);
     let label_color = if enabled { p.text_primary } else { p.text_disabled };
-    let galley = layout_left_wrapped(ui.painter(), label, font_id, label_color, max_label_w);
-    let total_w = (track_w + gap + galley.size().x + 4.0).min(ui.available_width().max(track_w + gap + 80.0));
-    let total_h = track_h.max(galley.size().y + 4.0);
+    let galley = if show_label {
+        let max_label_w = (ui.available_width() - track_w - gap - 4.0).max(80.0);
+        Some(layout_left_wrapped(
+            ui.painter(),
+            label,
+            font_id,
+            label_color,
+            max_label_w,
+        ))
+    } else {
+        None
+    };
+    let total_w = if let Some(ref g) = galley {
+        (track_w + gap + g.size().x + 4.0).min(ui.available_width().max(track_w + gap + 80.0))
+    } else {
+        track_w
+    };
+    let total_h = if let Some(ref g) = galley {
+        track_h.max(g.size().y + 4.0)
+    } else {
+        m.control_height.max(track_h)
+    };
 
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(total_w, total_h), sense);
@@ -498,12 +538,14 @@ pub fn toggle_switch(
             );
         }
 
-        let text_y = (rect.center().y - galley.size().y * 0.5).round();
-        painter.galley(
-            egui::pos2(track_rect.right() + gap, text_y),
-            galley,
-            label_color,
-        );
+        if let Some(galley) = galley {
+            let text_y = (rect.center().y - galley.size().y * 0.5).round();
+            painter.galley(
+                egui::pos2(track_rect.right() + gap, text_y),
+                galley,
+                label_color,
+            );
+        }
     }
 
     if enabled {

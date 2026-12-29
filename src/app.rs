@@ -13,7 +13,7 @@ use crate::widgets::{
     ButtonKind, StatusKind, centered_modal, equal_height_card_pair, nav_item, principle_card_row,
     segment_bar, shared_action_button_width, status_badge, status_banner, status_banner_grid,
     styled_button, styled_button_fixed, styled_dropdown, styled_slider, surface_card,
-    toggle_switch, workbench_task_header, workbench_task_row,
+    toggle_switch, toggle_switch_bare, workbench_task_header, workbench_task_row,
 };
 use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2, ViewportCommand};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -2714,29 +2714,59 @@ impl ShowcaseApp {
             ui.label(RichText::new("托盘与系统启动").size(m.h2_size).color(p.text_primary));
             ui.add_space(12.0);
 
-            if toggle_switch(
+            let mut close_changed = false;
+            responsive_setting_row(
                 ui,
                 p,
                 m,
-                &mut self.settings.close_to_tray,
-                "关闭主窗口时隐藏到系统托盘（通过托盘菜单「退出」可彻底关闭）",
-            )
-            .changed()
-            {
+                "关闭主窗口时隐藏到系统托盘",
+                "通过托盘菜单「退出」或 Ctrl+Q 可彻底关闭应用",
+                300.0,
+                |ui| {
+                    if toggle_switch_bare(
+                        ui,
+                        p,
+                        m,
+                        &mut self.settings.close_to_tray,
+                        "关闭主窗口时隐藏到系统托盘（通过托盘菜单「退出」可彻底关闭）",
+                    )
+                    .changed()
+                    {
+                        close_changed = true;
+                    }
+                },
+            );
+            if close_changed {
                 self.apply_visuals_and_save(ctx, "关闭窗口行为已保存", false);
             }
             ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(10.0);
 
             let mut auto = self.autostart_enabled;
-            if toggle_switch(
+            let mut auto_changed = false;
+            responsive_setting_row(
                 ui,
                 p,
                 m,
-                &mut auto,
-                "登录时启动（在 Windows 启动文件夹创建或移除快捷方式）",
-            )
-            .changed()
-            {
+                "登录时启动",
+                "在 Windows 启动文件夹创建或移除快捷方式（不写注册表）",
+                300.0,
+                |ui| {
+                    if toggle_switch_bare(
+                        ui,
+                        p,
+                        m,
+                        &mut auto,
+                        "登录时启动（在 Windows 启动文件夹创建或移除快捷方式）",
+                    )
+                    .changed()
+                    {
+                        auto_changed = true;
+                    }
+                },
+            );
+            if auto_changed {
                 match set_autostart_enabled(auto, self.settings.start_minimized_on_autostart) {
                     Ok(()) => {
                         self.autostart_enabled = is_autostart_enabled();
@@ -2756,16 +2786,32 @@ impl ShowcaseApp {
                 }
             }
             ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(10.0);
 
-            if toggle_switch(
+            let mut start_min_changed = false;
+            responsive_setting_row(
                 ui,
                 p,
                 m,
-                &mut self.settings.start_minimized_on_autostart,
-                "登录启动时默认隐藏到系统托盘（启动参数附带 --minimized）",
-            )
-            .changed()
-            {
+                "登录启动时默认隐藏到托盘",
+                "随系统启动时自动附带 --minimized 参数驻留后台",
+                300.0,
+                |ui| {
+                    if toggle_switch_bare(
+                        ui,
+                        p,
+                        m,
+                        &mut self.settings.start_minimized_on_autostart,
+                        "登录启动时默认隐藏到系统托盘（启动参数附带 --minimized）",
+                    )
+                    .changed()
+                    {
+                        start_min_changed = true;
+                    }
+                },
+            );
+            if start_min_changed {
                 self.apply_visuals_and_save(ctx, "登录启动显示行为已保存", false);
                 if self.autostart_enabled {
                     let _ = set_autostart_enabled(true, self.settings.start_minimized_on_autostart);
