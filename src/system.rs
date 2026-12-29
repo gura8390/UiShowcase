@@ -5,9 +5,12 @@ use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegGetValueW};
 use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -429,6 +432,15 @@ pub fn apply_titlebar_theme(hwnd_raw: isize, dark: bool) {
             (&val as *const i32).cast(),
             std::mem::size_of::<i32>() as u32,
         );
+        // Win11 系统窗口外框强制不圆角（DWMWA_WINDOW_CORNER_PREFERENCE = 33，DWMWCP_DONOTROUND = 1）
+        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+        const DWMWCP_DONOTROUND: i32 = 1;
+        let _ = DwmSetWindowAttribute(
+            hwnd_raw as HWND,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&DWMWCP_DONOTROUND as *const i32).cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
     }
 }
 
@@ -444,6 +456,60 @@ pub fn prefers_reduced_motion() -> bool {
         )
     };
     ok != 0 && enabled == 0
+}
+
+pub fn system_scale_factor() -> f32 {
+    let dpi = unsafe { GetDpiForSystem() }.max(96) as f32;
+    dpi / 96.0
+}
+
+/// 校验保存的窗口逻辑坐标：与所在显示器工作区求交，可见区不足 160×90pt 返回 None；
+/// 通过则把窗口夹回至少保留 160×90pt 可见区域。
+pub fn sanitize_window_position(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    scale: f32,
+) -> Option<(f32, f32)> {
+    let scale = scale.max(0.5);
+    let rect = RECT {
+        left: (x * scale).round() as i32,
+        top: (y * scale).round() as i32,
+        right: ((x + width) * scale).round() as i32,
+        bottom: ((y + height) * scale).round() as i32,
+    };
+    unsafe {
+        let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return None;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+        let work = info.rcWork;
+        let wl = work.left as f32 / scale;
+        let wt = work.top as f32 / scale;
+        let wr = work.right as f32 / scale;
+        let wb = work.bottom as f32 / scale;
+        let visible_w = (x + width).min(wr) - x.max(wl);
+        let visible_h = (y + height).min(wb) - y.max(wt);
+        if visible_w < 160.0 || visible_h < 90.0 {
+            return None;
+        }
+        let min_x = wl - width + 160.0;
+        let max_x = wr - 160.0;
+        let clamped_x = if max_x >= min_x {
+            x.clamp(min_x, max_x)
+        } else {
+            wl
+        };
+        let max_y = wb - 90.0;
+        let clamped_y = if max_y >= wt { y.clamp(wt, max_y) } else { wt };
+        Some((clamped_x, clamped_y))
+    }
 }
 
 pub fn is_windows_dark_theme() -> bool {

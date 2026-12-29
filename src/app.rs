@@ -1,7 +1,9 @@
 use crate::settings::{
-    AccentPreset, AppSettings, DensityMode, FontChoice, ThemeMode, load_settings, save_settings,
-    settings_path,
+    AccentPreset, AppSettings, DensityMode, FontChoice, SidebarMode, ThemeMode, load_settings,
+    save_settings, settings_path,
 };
+use crate::charts::{ChartState, LineSeries, bar_chart_body, line_chart_body};
+use crate::mcp::McpRuntime;
 use crate::system::{
     TrayController, TrayEvent, apply_titlebar_theme, get_autostart_command, is_autostart_enabled,
     load_icon_rgba_for_texture, set_autostart_enabled,
@@ -9,17 +11,20 @@ use crate::system::{
 use crate::theme::{DensityMetrics, Palette, apply_theme, hex_color, resolve_palette, setup_fonts};
 use crate::widgets::{
     ButtonKind, StatusKind, centered_modal, equal_height_card_pair, nav_item, principle_card_row,
-    segment_bar, status_badge, status_banner, status_banner_grid, styled_button, styled_dropdown,
-    styled_slider, surface_card, toggle_switch, workbench_task_header, workbench_task_row,
+    segment_bar, shared_action_button_width, status_badge, status_banner, status_banner_grid,
+    styled_button, styled_button_fixed, styled_dropdown, styled_slider, surface_card,
+    toggle_switch, workbench_task_header, workbench_task_row,
 };
-use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, ViewportCommand};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, Vec2, ViewportCommand};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use serde_json::{Value, json};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Overview,
+    Charts,
     Workbench,
     Controls,
 }
@@ -36,13 +41,15 @@ impl Page {
     fn index(self) -> usize {
         match self {
             Page::Overview => 0,
-            Page::Workbench => 1,
-            Page::Controls => 2,
+            Page::Charts => 1,
+            Page::Workbench => 2,
+            Page::Controls => 3,
         }
     }
     fn title(self) -> &'static str {
         match self {
             Page::Overview => "总览与色板",
+            Page::Charts => "统计图",
             Page::Workbench => "典型工具界面",
             Page::Controls => "控件与交互态",
         }
@@ -51,6 +58,7 @@ impl Page {
     fn short_title(self) -> &'static str {
         match self {
             Page::Overview => "总览",
+            Page::Charts => "图表",
             Page::Workbench => "工作台",
             Page::Controls => "控件",
         }
@@ -59,10 +67,100 @@ impl Page {
     fn subtitle(self) -> &'static str {
         match self {
             Page::Overview => "展示「澄明原生工具风」0px 直角语义色板、排版层级与 OpenGL 原生渲染",
+            Page::Charts => "演示折线图与条形图：固定六色系列色板、悬停提示、键盘遍历、空 / 错误状态与数据表回退",
             Page::Workbench => "模拟真实 Windows 桌面核查工具工作台：工具栏、列表、详情面板、任务进度与空状态",
             Page::Controls => "完整演示五态按钮、内联校验错误、开关、分段选择、下拉框、滑块及键盘焦点外描边",
         }
     }
+
+    fn id(self) -> &'static str {
+        match self {
+            Page::Overview => "overview",
+            Page::Charts => "charts",
+            Page::Workbench => "workbench",
+            Page::Controls => "controls",
+        }
+    }
+
+    fn from_id(value: &str) -> Option<Self> {
+        match value {
+            "overview" => Some(Page::Overview),
+            "charts" => Some(Page::Charts),
+            "workbench" => Some(Page::Workbench),
+            "controls" => Some(Page::Controls),
+            _ => None,
+        }
+    }
+}
+
+fn theme_mode_id(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::System => "system",
+        ThemeMode::Light => "light",
+        ThemeMode::Dark => "dark",
+    }
+}
+
+fn density_mode_id(mode: DensityMode) -> &'static str {
+    match mode {
+        DensityMode::Standard => "standard",
+        DensityMode::Compact => "compact",
+    }
+}
+
+fn accent_preset_id(preset: AccentPreset) -> &'static str {
+    match preset {
+        AccentPreset::Blue => "blue",
+        AccentPreset::Teal => "teal",
+        AccentPreset::Indigo => "indigo",
+        AccentPreset::Amber => "amber",
+    }
+}
+
+fn font_choice_id(font: FontChoice) -> &'static str {
+    match font {
+        FontChoice::FzGwKai => "kai",
+        FontChoice::MicrosoftYaHei => "yahei",
+    }
+}
+
+fn sidebar_mode_id(mode: SidebarMode) -> &'static str {
+    match mode {
+        SidebarMode::Full => "full",
+        SidebarMode::Compact => "compact",
+    }
+}
+
+fn modal_id(modal: ActiveModal) -> &'static str {
+    match modal {
+        ActiveModal::None => "none",
+        ActiveModal::Settings => "settings",
+        ActiveModal::About => "about",
+        ActiveModal::ConfirmDelete => "confirm_delete",
+    }
+}
+
+fn require_bool_arg(args: &Value, key: &str) -> Result<bool, (i64, String)> {
+    args.get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| (-32602, format!("参数 {key} 必须是布尔值。")))
+}
+
+fn parse_index_arg(
+    value: &Value,
+    key: &str,
+    max_value: usize,
+) -> Result<Option<usize>, (i64, String)> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let number = value
+        .as_u64()
+        .ok_or_else(|| (-32602, format!("参数 {key} 必须是整数或 null。")))?;
+    if number as usize > max_value {
+        return Err((-32602, format!("参数 {key} 超出范围 0..={max_value}。")));
+    }
+    Ok(Some(number as usize))
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +248,7 @@ pub struct ShowcaseApp {
     page_switch_dir: f32,
     nav_indicator_from_y: Option<f32>,
     nav_indicator_last_y: Option<f32>,
+    sidebar_width_dirty: bool,
     modal: ActiveModal,
     modal_opened_at: Option<Instant>,
     last_window_w: f32,
@@ -160,11 +259,13 @@ pub struct ShowcaseApp {
 
     tray: TrayController,
     tray_rx: mpsc::Receiver<TrayEvent>,
+    mcp: McpRuntime,
 
     // 典型工具界面状态
     tasks: Vec<SampleTask>,
     selected_task_id: Option<String>,
     search_query: String,
+    search_focus_requested: bool,
     status_filter: &'static str,
     simulate_empty: bool,
     scanning: bool,
@@ -181,6 +282,16 @@ pub struct ShowcaseApp {
     demo_slider: f32,
     demo_combo: &'static str,
     demo_feedback: String,
+
+    // 统计图演示状态
+    chart_demo_state: usize,
+    chart_line_hidden: [bool; 2],
+    chart_line_selected: Option<usize>,
+    chart_bar_selected: Option<usize>,
+    chart_show_table: bool,
+    last_window_outer_pos: Option<egui::Pos2>,
+    last_window_inner_size: Option<egui::Vec2>,
+    last_window_scale: f32,
 }
 
 impl ShowcaseApp {
@@ -218,6 +329,7 @@ impl ShowcaseApp {
         let first_id = tasks.first().map(|t| t.id.to_owned());
         let autostart_enabled = is_autostart_enabled();
         let autostart_command = get_autostart_command();
+        let mcp = McpRuntime::start(cc.egui_ctx.clone());
 
         let (settings_feedback, settings_has_error) = match load_err {
             Some(err) => (err, true),
@@ -235,6 +347,7 @@ impl ShowcaseApp {
             page_switch_dir: 1.0,
             nav_indicator_from_y: None,
             nav_indicator_last_y: None,
+            sidebar_width_dirty: false,
             modal: ActiveModal::None,
             modal_opened_at: None,
             last_window_w: 0.0,
@@ -244,9 +357,11 @@ impl ShowcaseApp {
             exit_requested: false,
             tray,
             tray_rx,
+            mcp,
             tasks,
             selected_task_id: first_id,
             search_query: String::new(),
+            search_focus_requested: false,
             status_filter: "全部状态",
             simulate_empty: false,
             scanning: false,
@@ -261,6 +376,14 @@ impl ShowcaseApp {
             demo_slider: 65.0,
             demo_combo: "标准校验（推荐）",
             demo_feedback: "点击下方任意按钮，或按 Tab 键体验统一 2px 键盘焦点外描边。".to_owned(),
+            chart_demo_state: 0,
+            chart_line_hidden: [false, false],
+            chart_line_selected: None,
+            chart_bar_selected: None,
+            chart_show_table: false,
+            last_window_outer_pos: None,
+            last_window_inner_size: None,
+            last_window_scale: 1.0,
         }
     }
 
@@ -309,14 +432,15 @@ impl ShowcaseApp {
     }
 
     fn page_transition_state(&self, ctx: &egui::Context) -> (f32, egui::Vec2) {
-        if crate::system::prefers_reduced_motion() {
+        let duration_ms = crate::theme::motion_duration(150.0);
+        if duration_ms <= 0.0 {
             return (1.0, egui::Vec2::ZERO);
         }
         let Some(t0) = self.page_switched_at else {
             return (1.0, egui::Vec2::ZERO);
         };
         // 规范切换式动画：方向性纵向微滑入（±14pt）+ 淡入（150ms ease-out cubic）
-        let raw_t = (t0.elapsed().as_secs_f32() / 0.15_f32).clamp(0.0, 1.0);
+        let raw_t = (t0.elapsed().as_secs_f32() / (duration_ms / 1000.0)).clamp(0.0, 1.0);
         if raw_t < 1.0 {
             ctx.request_repaint();
         }
@@ -366,6 +490,309 @@ impl ShowcaseApp {
         }
     }
 
+    fn process_mcp_calls(&mut self, ctx: &egui::Context) {
+        let mut quit_after = false;
+        while let Ok(job) = self.mcp.rx.try_recv() {
+            if job.name == "uishowcase_quit" {
+                let payload = json!({ "ok": true, "message": "UiShowcase 正在安全退出。" });
+                let _ = job.reply.send(Ok(payload));
+                quit_after = true;
+                break;
+            }
+            let result = self.handle_mcp_call(ctx, &job.name, &job.args);
+            let _ = job.reply.send(result);
+        }
+        if quit_after {
+            self.request_exit(ctx);
+        }
+    }
+
+    fn settings_json(&self) -> Value {
+        json!({
+            "theme_mode": theme_mode_id(self.settings.theme_mode),
+            "density_mode": density_mode_id(self.settings.density_mode),
+            "accent_preset": accent_preset_id(self.settings.accent_preset),
+            "font_choice": font_choice_id(self.settings.font_choice),
+            "sidebar_mode": sidebar_mode_id(self.settings.sidebar_mode),
+            "close_to_tray": self.settings.close_to_tray,
+            "start_minimized_on_autostart": self.settings.start_minimized_on_autostart
+        })
+    }
+
+    fn status_json(&self) -> Value {
+        let palette =
+            resolve_palette(self.settings.theme_mode, self.settings.accent_preset);
+        json!({
+            "app": "UiShowcase",
+            "version": env!("CARGO_PKG_VERSION"),
+            "page": self.page.id(),
+            "page_title": self.page.title(),
+            "page_subtitle": self.page.subtitle(),
+            "settings": self.settings_json(),
+            "effective_dark": palette.dark,
+            "autostart_enabled": self.autostart_enabled,
+            "autostart_command": self.autostart_command,
+            "chart_demo_state": match self.chart_demo_state {
+                1 => "empty",
+                2 => "error",
+                _ => "ready",
+            },
+            "chart_show_table": self.chart_show_table,
+            "chart_line_hidden": self.chart_line_hidden,
+            "chart_line_selected": self.chart_line_selected,
+            "chart_bar_selected": self.chart_bar_selected,
+            "modal": modal_id(self.modal),
+            "tray_registered": self.tray.is_registered(),
+            "mcp_port": self.mcp.port,
+            "mcp_error": self.mcp.error
+        })
+    }
+
+    fn handle_mcp_call(
+        &mut self,
+        ctx: &egui::Context,
+        name: &str,
+        args: &Value,
+    ) -> Result<Value, (i64, String)> {
+        match name {
+            "uishowcase_get_status" => Ok(self.status_json()),
+            "uishowcase_list_pages" => {
+                let pages = [Page::Overview, Page::Charts, Page::Workbench, Page::Controls]
+                    .iter()
+                    .map(|page| {
+                        json!({
+                            "id": page.id(),
+                            "title": page.title(),
+                            "subtitle": page.subtitle()
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                Ok(json!({ "pages": pages }))
+            }
+            "uishowcase_navigate" => {
+                let page_id = args
+                    .get("page")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "缺少字符串参数 page。".to_owned()))?;
+                let Some(target) = Page::from_id(page_id) else {
+                    return Err((-32602, format!("未知页面标识：{page_id}")));
+                };
+                self.switch_page(ctx, target);
+                Ok(json!({
+                    "ok": true,
+                    "page": target.id(),
+                    "page_title": target.title()
+                }))
+            }
+            "uishowcase_get_settings" => Ok(self.settings_json()),
+            "uishowcase_update_settings" => {
+                let mut changed = false;
+                let mut reload_font = false;
+                let mut sidebar_changed = false;
+                if let Some(value) = args.get("theme_mode") {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| (-32602, "theme_mode 必须是字符串。".to_owned()))?
+                        .to_ascii_lowercase();
+                    self.settings.theme_mode = match text.as_str() {
+                        "system" => ThemeMode::System,
+                        "light" => ThemeMode::Light,
+                        "dark" => ThemeMode::Dark,
+                        _ => {
+                            return Err((-32602, format!("未知主题模式：{text}")));
+                        }
+                    };
+                    changed = true;
+                }
+                if let Some(value) = args.get("density_mode") {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| (-32602, "density_mode 必须是字符串。".to_owned()))?
+                        .to_ascii_lowercase();
+                    self.settings.density_mode = match text.as_str() {
+                        "standard" => DensityMode::Standard,
+                        "compact" => DensityMode::Compact,
+                        _ => {
+                            return Err((-32602, format!("未知界面密度：{text}")));
+                        }
+                    };
+                    changed = true;
+                }
+                if let Some(value) = args.get("accent_preset") {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| (-32602, "accent_preset 必须是字符串。".to_owned()))?
+                        .to_ascii_lowercase();
+                    self.settings.accent_preset = match text.as_str() {
+                        "blue" => AccentPreset::Blue,
+                        "teal" => AccentPreset::Teal,
+                        "indigo" => AccentPreset::Indigo,
+                        "amber" => AccentPreset::Amber,
+                        _ => {
+                            return Err((-32602, format!("未知强调色预设：{text}")));
+                        }
+                    };
+                    changed = true;
+                }
+                if let Some(value) = args.get("font_choice") {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| (-32602, "font_choice 必须是字符串。".to_owned()))?
+                        .to_ascii_lowercase();
+                    self.settings.font_choice = match text.as_str() {
+                        "kai" | "fz_gw_kai" => FontChoice::FzGwKai,
+                        "yahei" | "microsoft_yahei" => FontChoice::MicrosoftYaHei,
+                        _ => {
+                            return Err((-32602, format!("未知字体选项：{text}")));
+                        }
+                    };
+                    reload_font = true;
+                    changed = true;
+                }
+                if let Some(value) = args.get("sidebar_mode") {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| (-32602, "sidebar_mode 必须是字符串。".to_owned()))?
+                        .to_ascii_lowercase();
+                    self.settings.sidebar_mode = match text.as_str() {
+                        "full" => SidebarMode::Full,
+                        "compact" => SidebarMode::Compact,
+                        _ => {
+                            return Err((-32602, format!("未知侧栏模式：{text}")));
+                        }
+                    };
+                    sidebar_changed = true;
+                    changed = true;
+                }
+                if args.get("close_to_tray").is_some() {
+                    self.settings.close_to_tray = require_bool_arg(args, "close_to_tray")?;
+                    changed = true;
+                }
+                if args.get("start_minimized_on_autostart").is_some() {
+                    self.settings.start_minimized_on_autostart =
+                        require_bool_arg(args, "start_minimized_on_autostart")?;
+                    changed = true;
+                }
+                if !changed {
+                    return Err((-32602, "未提供任何可更新设置字段。".to_owned()));
+                }
+                if sidebar_changed {
+                    self.sidebar_width_dirty = true;
+                }
+                self.apply_visuals_and_save(ctx, "MCP 已更新界面设置", reload_font);
+                Ok(json!({ "ok": true, "settings": self.settings_json() }))
+            }
+            "uishowcase_set_autostart" => {
+                let enabled = require_bool_arg(args, "enabled")?;
+                set_autostart_enabled(
+                    enabled,
+                    self.settings.start_minimized_on_autostart,
+                )
+                .map_err(|error| (-32000, error))?;
+                self.autostart_enabled = is_autostart_enabled();
+                self.autostart_command = get_autostart_command();
+                Ok(json!({
+                    "ok": true,
+                    "autostart_enabled": self.autostart_enabled,
+                    "autostart_command": self.autostart_command
+                }))
+            }
+            "uishowcase_set_chart_demo" => {
+                let mut changed = false;
+                if let Some(value) = args.get("state") {
+                    let text = value
+                        .as_str()
+                        .ok_or_else(|| (-32602, "state 必须是字符串。".to_owned()))?
+                        .to_ascii_lowercase();
+                    self.chart_demo_state = match text.as_str() {
+                        "ready" => 0,
+                        "empty" => 1,
+                        "error" => 2,
+                        _ => {
+                            return Err((-32602, format!("未知图表状态：{text}")));
+                        }
+                    };
+                    changed = true;
+                }
+                if args.get("show_table").is_some() {
+                    self.chart_show_table = require_bool_arg(args, "show_table")?;
+                    changed = true;
+                }
+                if let Some(value) = args.get("line_hidden") {
+                    let array = value
+                        .as_array()
+                        .ok_or_else(|| (-32602, "line_hidden 必须是两个布尔值。".to_owned()))?;
+                    if array.len() != 2 || !array.iter().all(Value::is_boolean) {
+                        return Err((-32602, "line_hidden 必须是两个布尔值。".to_owned()));
+                    }
+                    self.chart_line_hidden = [
+                        array[0].as_bool().unwrap_or(false),
+                        array[1].as_bool().unwrap_or(false),
+                    ];
+                    changed = true;
+                }
+                if let Some(value) = args.get("line_selected") {
+                    self.chart_line_selected = parse_index_arg(value, "line_selected", 11)?;
+                    changed = true;
+                }
+                if let Some(value) = args.get("bar_selected") {
+                    self.chart_bar_selected = parse_index_arg(value, "bar_selected", 5)?;
+                    changed = true;
+                }
+                if !changed {
+                    return Err((-32602, "未提供任何图表演示字段。".to_owned()));
+                }
+                Ok(json!({
+                    "ok": true,
+                    "chart_demo_state": match self.chart_demo_state {
+                        1 => "empty",
+                        2 => "error",
+                        _ => "ready",
+                    },
+                    "chart_show_table": self.chart_show_table,
+                    "chart_line_hidden": self.chart_line_hidden,
+                    "chart_line_selected": self.chart_line_selected,
+                    "chart_bar_selected": self.chart_bar_selected
+                }))
+            }
+            "uishowcase_open_panel" => {
+                let panel = args
+                    .get("panel")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| (-32602, "缺少字符串参数 panel。".to_owned()))?
+                    .to_ascii_lowercase();
+                match panel.as_str() {
+                    "none" => self.close_modal(),
+                    "settings" => self.open_modal(ActiveModal::Settings),
+                    "about" => self.open_modal(ActiveModal::About),
+                    "confirm_delete" => {
+                        let target = self
+                            .confirm_delete_id
+                            .clone()
+                            .or_else(|| self.selected_task_id.clone())
+                            .or_else(|| self.tasks.first().map(|task| task.id.to_owned()));
+                        self.confirm_delete_id = target;
+                        self.open_modal(ActiveModal::ConfirmDelete);
+                    }
+                    _ => return Err((-32602, format!("未知面板：{panel}"))),
+                }
+                Ok(json!({ "ok": true, "modal": modal_id(self.modal) }))
+            }
+            "uishowcase_set_window_visible" => {
+                let visible = require_bool_arg(args, "visible")?;
+                if visible {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                } else {
+                    ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+                }
+                Ok(json!({ "ok": true, "visible": visible }))
+            }
+            other => Err((-32601, format!("未知工具：{other}"))),
+        }
+    }
+
     fn tick_scan_if_running(&mut self, ctx: &egui::Context) {
         if !self.scanning {
             return;
@@ -409,7 +836,13 @@ impl ShowcaseApp {
 
     fn render_sidebar(&mut self, ctx: &egui::Context, p: Palette, m: DensityMetrics) {
         let win_w = ctx.viewport_rect().width().max(320.0);
-        let ratio_w = (win_w * 0.10).clamp(76.0, 280.0).round();
+        let auto_compact = win_w < 980.0;
+        let prefer_compact = self.settings.sidebar_mode == SidebarMode::Compact;
+        let target_w = if prefer_compact || auto_compact {
+            84.0
+        } else {
+            192.0
+        };
         let window_resized = (win_w - self.last_window_w).abs() > 1.5;
 
         let panel = egui::SidePanel::left("main_nav").frame(
@@ -418,15 +851,16 @@ impl ShowcaseApp {
                 .stroke(Stroke::NONE)
                 .inner_margin(egui::Margin::symmetric(8, 16)),
         );
-        // 窗口尺寸变化时在当前帧严格对齐 1:9 比例，其余帧保持可自由拖动（76..=280pt）
-        let panel = if window_resized {
+        // 窗口尺寸变化时按完整 192pt / 缩略 84pt 对齐，其余帧保持可自由拖动（76..=280pt）
+        let panel = if window_resized || self.sidebar_width_dirty {
             self.last_window_w = win_w;
+            self.sidebar_width_dirty = false;
             ctx.request_repaint();
-            panel.exact_width(ratio_w).resizable(false)
+            panel.exact_width(target_w).resizable(false)
         } else {
             panel
                 .resizable(true)
-                .default_width(ratio_w)
+                .default_width(target_w)
                 .width_range(76.0..=280.0)
         };
 
@@ -439,7 +873,26 @@ impl ShowcaseApp {
             );
 
             let panel_w = panel_rect.width();
-            let compact = panel_w < 148.0;
+            let full_title_w = [
+                Page::Overview,
+                Page::Charts,
+                Page::Workbench,
+                Page::Controls,
+            ]
+            .iter()
+            .map(|pg| {
+                ui.painter()
+                    .layout_no_wrap(
+                        pg.title().to_owned(),
+                        egui::FontId::proportional(m.body_size),
+                        Color32::WHITE,
+                    )
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max);
+            let required_full_w = full_title_w + 18.0 + 8.0 + 16.0;
+            let compact = prefer_compact || auto_compact || panel_w < required_full_w;
 
             // 品牌区（窄栏自动居中紧凑排版，宽栏展示完整标题）
             if compact {
@@ -480,7 +933,7 @@ impl ShowcaseApp {
 
             let mut active_rect: Option<egui::Rect> = None;
             let mut next_page: Option<Page> = None;
-            for pg in [Page::Overview, Page::Workbench, Page::Controls] {
+            for pg in [Page::Overview, Page::Charts, Page::Workbench, Page::Controls] {
                 let display_label = if compact {
                     pg.short_title()
                 } else {
@@ -508,12 +961,14 @@ impl ShowcaseApp {
             // 左侧 3px 品牌强调色指示条沿导航项平滑跟滑（140ms ease-out cubic，减少动画时 0ms）
             if let Some(rect) = active_rect {
                 let target_y = rect.center().y;
-                let cur_y = if crate::system::prefers_reduced_motion() {
+                let duration_ms = crate::theme::motion_duration(140.0);
+                let cur_y = if duration_ms <= 0.0 {
                     target_y
                 } else if let (Some(from_y), Some(t0)) =
                     (self.nav_indicator_from_y, self.page_switched_at)
                 {
-                    let raw_t = (t0.elapsed().as_secs_f32() / 0.14_f32).clamp(0.0, 1.0);
+                    let raw_t =
+                        (t0.elapsed().as_secs_f32() / (duration_ms / 1000.0)).clamp(0.0, 1.0);
                     if raw_t < 1.0 {
                         ctx.request_repaint();
                     }
@@ -592,18 +1047,27 @@ impl ShowcaseApp {
                         } else {
                             ButtonKind::Secondary
                         };
-                        if styled_button(ui, p, m, "关于", about_kind, true, false).clicked() {
-                            self.open_modal(ActiveModal::About);
-                        }
-
-                        ui.add_space(8.0);
-
                         let settings_kind = if self.modal == ActiveModal::Settings {
                             ButtonKind::Primary
                         } else {
                             ButtonKind::Secondary
                         };
-                        if styled_button(ui, p, m, "设置", settings_kind, true, false).clicked() {
+                        let shared_w = shared_action_button_width(
+                            ui,
+                            m,
+                            &[("关于", about_kind), ("设置", settings_kind)],
+                        );
+                        if styled_button_fixed(ui, p, m, "关于", about_kind, true, shared_w)
+                            .clicked()
+                        {
+                            self.open_modal(ActiveModal::About);
+                        }
+
+                        ui.add_space(8.0);
+
+                        if styled_button_fixed(ui, p, m, "设置", settings_kind, true, shared_w)
+                            .clicked()
+                        {
                             self.open_modal(ActiveModal::Settings);
                         }
                     });
@@ -873,6 +1337,278 @@ impl ShowcaseApp {
         );
     }
 
+    fn render_charts(&mut self, ui: &mut egui::Ui, p: Palette, m: DensityMetrics) {
+        const MONTHS: [&str; 12] = [
+            "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月",
+            "12月",
+        ];
+        const LINE_INDEXED: [f64; 12] = [
+            94200.0, 98600.0, 101400.0, 105800.0, 108300.0, 111000.0, 112600.0, 116200.0,
+            118900.0, 121400.0, 124800.0, 128400.0,
+        ];
+        const LINE_BUILT: [f64; 12] = [
+            92800.0, 97100.0, 100000.0, 104200.0, 106900.0, 109400.0, 111000.0, 114800.0,
+            117200.0, 119900.0, 123100.0, 126700.0,
+        ];
+        const BAR_LABELS: [&str; 6] = ["文档", "图片", "压缩包", "程序", "视频", "其他"];
+        const BAR_VALUES: [f64; 6] = [426000.0, 284000.0, 128000.0, 96000.0, 82000.0, 34000.0];
+        const PALETTE_NAMES: [&str; 6] = ["澄明蓝", "青瓷绿", "暮山紫", "琥珀金", "玫红", "石墨"];
+        const PALETTE_LIGHT: [&str; 6] = [
+            "#1F6FEB", "#0E7A6D", "#4F46E5", "#B45309", "#BE3E52", "#5B6B80",
+        ];
+        const PALETTE_DARK: [&str; 6] = [
+            "#5EA6F8", "#46C2B2", "#818CF8", "#F5B041", "#F07A8A", "#98A6B8",
+        ];
+
+        surface_card(ui, p, m, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("统计图状态演示")
+                        .size(m.body_size)
+                        .color(p.text_primary),
+                );
+                ui.add_space(8.0);
+                let chart_state_options = ["正常", "空状态", "错误"];
+                let mut chart_state_label = match self.chart_demo_state {
+                    1 => "空状态",
+                    2 => "错误",
+                    _ => "正常",
+                };
+                if styled_dropdown(
+                    ui,
+                    p,
+                    m,
+                    "chart_demo_state",
+                    "统计图状态",
+                    &mut chart_state_label,
+                    &chart_state_options,
+                    124.0,
+                ) {
+                    self.chart_demo_state = match chart_state_label {
+                        "空状态" => 1,
+                        "错误" => 2,
+                        _ => 0,
+                    };
+                }
+                ui.add_space(8.0);
+                let toggle_label = if self.chart_show_table {
+                    "返回图表"
+                } else {
+                    "查看数据表"
+                };
+                if styled_button(
+                    ui,
+                    p,
+                    m,
+                    toggle_label,
+                    ButtonKind::Secondary,
+                    true,
+                    false,
+                )
+                .clicked()
+                {
+                    self.chart_show_table = !self.chart_show_table;
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "固定六色 chart_series 色板；0px 直角、水平网格 1px、无阴影。悬停查看数值，Tab 聚焦图表后可用 ←/→/Home/End/Esc 遍历。",
+                )
+                .size(m.caption_size)
+                .color(p.text_secondary),
+            );
+        });
+
+        ui.add_space(m.section_gap);
+
+        if self.chart_show_table {
+            surface_card(ui, p, m, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("数据表回退（可选中复制）")
+                        .size(m.h2_size)
+                        .color(p.text_primary),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("折线图与条形图的原始数据表，供核对与复制。")
+                        .size(m.secondary_size)
+                        .color(p.text_secondary),
+                );
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("月度索引文件数")
+                        .size(m.body_size)
+                        .color(p.text_primary),
+                );
+                ui.add_space(4.0);
+                egui::Grid::new("chart_line_data_table")
+                    .spacing(Vec2::new(24.0, 6.0))
+                    .show(ui, |ui| {
+                        for head in ["月份", "索引文件数（份）", "已建立索引（份）"] {
+                            ui.label(
+                                RichText::new(head)
+                                    .size(m.caption_size)
+                                    .strong()
+                                    .color(p.text_secondary),
+                            );
+                        }
+                        ui.end_row();
+                        for i in 0..MONTHS.len() {
+                            ui.label(RichText::new(MONTHS[i]).size(m.secondary_size).color(p.text_primary));
+                            ui.label(
+                                RichText::new(format!("{:.0}", LINE_INDEXED[i]))
+                                    .monospace()
+                                    .size(m.secondary_size)
+                                    .color(p.text_primary),
+                            );
+                            ui.label(
+                                RichText::new(format!("{:.0}", LINE_BUILT[i]))
+                                    .monospace()
+                                    .size(m.secondary_size)
+                                    .color(p.text_primary),
+                            );
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(14.0);
+                ui.label(
+                    RichText::new("分类文件数量")
+                        .size(m.body_size)
+                        .color(p.text_primary),
+                );
+                ui.add_space(4.0);
+                egui::Grid::new("chart_bar_data_table")
+                    .spacing(Vec2::new(24.0, 6.0))
+                    .show(ui, |ui| {
+                        for head in ["类型", "文件数量（份）"] {
+                            ui.label(
+                                RichText::new(head)
+                                    .size(m.caption_size)
+                                    .strong()
+                                    .color(p.text_secondary),
+                            );
+                        }
+                        ui.end_row();
+                        for i in 0..BAR_LABELS.len() {
+                            ui.label(RichText::new(BAR_LABELS[i]).size(m.secondary_size).color(p.text_primary));
+                            ui.label(
+                                RichText::new(format!("{:.0}", BAR_VALUES[i]))
+                                    .monospace()
+                                    .size(m.secondary_size)
+                                    .color(p.text_primary),
+                            );
+                            ui.end_row();
+                        }
+                    });
+            });
+            return;
+        }
+
+        let state = match self.chart_demo_state {
+            1 => ChartState::Empty("当前时间范围内没有统计数据，调整筛选范围后重试。"),
+            2 => ChartState::Error("数据源读取失败，请检查数据文件后重试。"),
+            _ => ChartState::Ready,
+        };
+        let mut hidden = self.chart_line_hidden;
+        let mut line_selected = self.chart_line_selected;
+        let mut bar_selected = self.chart_bar_selected;
+        let mut line_retry = false;
+        let mut bar_retry = false;
+        let series = [
+            LineSeries {
+                name: "索引文件数",
+                values: &LINE_INDEXED,
+                color: p.chart_series[0],
+            },
+            LineSeries {
+                name: "已建立索引",
+                values: &LINE_BUILT,
+                color: p.chart_series[1],
+            },
+        ];
+        let pair_gap = 14.0;
+        let avail_w = ui.available_width();
+        let half_w = ((avail_w - pair_gap) / 2.0).floor().max(300.0);
+        equal_height_card_pair(
+            ui,
+            p,
+            m,
+            "charts_pair",
+            half_w,
+            half_w,
+            pair_gap,
+            |ui| {
+                line_retry = line_chart_body(
+                    ui,
+                    p,
+                    m,
+                    "月度索引文件数",
+                    "近 12 个月 · 全卷统计（Y 轴未从 0 开始）",
+                    "统计口径：全部固定卷 · UTC · 截至 2026-12-29",
+                    "份",
+                    &MONTHS,
+                    &series,
+                    &mut hidden,
+                    &mut line_selected,
+                    state,
+                );
+            },
+            |ui| {
+                bar_retry = bar_chart_body(
+                    ui,
+                    p,
+                    m,
+                    "分类文件数量",
+                    "按类型统计 · 按数量降序",
+                    "统计口径：当前索引 · 示例数据",
+                    "份",
+                    "文件数",
+                    &BAR_LABELS,
+                    &BAR_VALUES,
+                    p.chart_series[0],
+                    &mut bar_selected,
+                    state,
+                );
+            },
+            None::<fn(&mut egui::Ui)>,
+        );
+        self.chart_line_hidden = hidden;
+        self.chart_line_selected = line_selected;
+        self.chart_bar_selected = bar_selected;
+        if line_retry || bar_retry {
+            self.chart_demo_state = 0;
+        }
+
+        ui.add_space(m.section_gap);
+        surface_card(ui, p, m, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("图表系列色板（固定令牌，不随品牌强调色切换）")
+                    .size(m.body_size)
+                    .color(p.text_primary),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(18.0, 8.0);
+                let hexes = if p.dark { &PALETTE_DARK } else { &PALETTE_LIGHT };
+                for i in 0..p.chart_series.len() {
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(12.0, 12.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::ZERO, p.chart_series[i]);
+                    ui.label(
+                        RichText::new(format!("{}  {}", PALETTE_NAMES[i], hexes[i]))
+                            .size(m.caption_size)
+                            .color(p.text_secondary),
+                    );
+                }
+            });
+        });
+    }
+
     fn render_workbench(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, p: Palette, m: DensityMetrics) {
         // 顶部工具栏（同一操作区最多 1 个主按钮；窄窗自动拆分为操作行 + 筛选搜索行，杜绝 820px 溢出）
         surface_card(ui, p, m, |ui| {
@@ -886,28 +1622,39 @@ impl ShowcaseApp {
             let is_scanning = self.scanning;
             let is_empty = self.simulate_empty;
             let mut render_actions = |ui: &mut egui::Ui| {
-                if styled_button(
+                let action_w = shared_action_button_width(
+                    ui,
+                    m,
+                    &[
+                        ("开始模拟核查", ButtonKind::Primary),
+                        ("取消任务", ButtonKind::Secondary),
+                        ("恢复示例列表", ButtonKind::Secondary),
+                        ("预览空状态", ButtonKind::Secondary),
+                        ("重置数据", ButtonKind::Secondary),
+                    ],
+                );
+                if styled_button_fixed(
                     ui,
                     p,
                     m,
                     "开始模拟核查",
                     ButtonKind::Primary,
                     !is_scanning,
-                    false,
+                    action_w,
                 )
                 .clicked()
                 {
                     do_start_scan = true;
                 }
 
-                if styled_button(
+                if styled_button_fixed(
                     ui,
                     p,
                     m,
                     "取消任务",
                     ButtonKind::Secondary,
                     is_scanning,
-                    false,
+                    action_w,
                 )
                 .clicked()
                 {
@@ -919,21 +1666,31 @@ impl ShowcaseApp {
                 } else {
                     "预览空状态"
                 };
-                if styled_button(
+                if styled_button_fixed(
                     ui,
                     p,
                     m,
                     empty_btn_label,
                     ButtonKind::Secondary,
                     true,
-                    false,
+                    action_w,
                 )
                 .clicked()
                 {
                     do_toggle_empty = true;
                 }
 
-                if styled_button(ui, p, m, "重置数据", ButtonKind::Ghost, true, false).clicked() {
+                if styled_button_fixed(
+                    ui,
+                    p,
+                    m,
+                    "重置数据",
+                    ButtonKind::Secondary,
+                    true,
+                    action_w,
+                )
+                .clicked()
+                {
                     do_reset = true;
                 }
             };
@@ -954,6 +1711,10 @@ impl ShowcaseApp {
                                 "搜索核查记录",
                             )
                         });
+                        if self.search_focus_requested {
+                            resp.request_focus();
+                            self.search_focus_requested = false;
+                        }
 
                         styled_dropdown(
                             ui,
@@ -997,6 +1758,10 @@ impl ShowcaseApp {
                             "搜索核查记录",
                         )
                     });
+                    if self.search_focus_requested {
+                        resp.request_focus();
+                        self.search_focus_requested = false;
+                    }
                 });
             }
 
@@ -1073,12 +1838,44 @@ impl ShowcaseApp {
                 );
                 // 空闲待机态不显示进度条或占位文案，仅在核查进行中或刚产生进度结果时显示
                 if self.scanning || self.scan_progress > 0.0 {
+                    // 进度条宽度固定 180pt，先按所有可能状态文案预留固定文字槽，
+                    // 进度条位置不随当前文案变化；可用宽度不足时整体左移并截断文字。
+                    let status_font = egui::FontId::monospace(m.caption_size);
+                    let status_candidates = [
+                        self.scan_status_text.clone(),
+                        "正在核查文件哈希（100%）…".to_owned(),
+                        format!("已完成核查 · 共 {} 项", self.tasks.len()),
+                        "已在 100% 处取消".to_owned(),
+                    ];
+                    let status_text_w = status_candidates
+                        .iter()
+                        .map(|text| {
+                            ui.painter()
+                                .layout_no_wrap(text.clone(), status_font.clone(), Color32::WHITE)
+                                .size()
+                                .x
+                        })
+                        .fold(0.0_f32, f32::max);
+                    let status_slot_w = status_text_w.ceil() + 4.0;
+                    let row_available_w = ui.available_width();
+                    let max_slot_w = (row_available_w - 180.0 - 10.0).max(80.0);
+                    let slot_w = status_slot_w.min(max_slot_w);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(&self.scan_status_text)
-                                .monospace()
-                                .size(m.caption_size)
-                                .color(p.text_secondary),
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(slot_w, m.control_height),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_max_width(slot_w);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.scan_status_text)
+                                            .monospace()
+                                            .size(m.caption_size)
+                                            .color(p.text_secondary),
+                                    )
+                                    .truncate(),
+                                );
+                            },
                         );
                         ui.add_space(10.0);
                         let bar = egui::ProgressBar::new(self.scan_progress)
@@ -1098,12 +1895,12 @@ impl ShowcaseApp {
                 ui.set_min_size(egui::vec2(ui.available_width(), 300.0));
                 ui.vertical_centered(|ui| {
                     ui.add_space(56.0);
-                    let (circle_rect, _) =
+                    let (empty_badge_rect, _) =
                         ui.allocate_exact_size(egui::vec2(52.0, 52.0), egui::Sense::hover());
                     ui.painter()
-                        .circle_filled(circle_rect.center(), 26.0, p.accent_subtle);
+                        .rect_filled(empty_badge_rect, CornerRadius::ZERO, p.accent_subtle);
                     ui.painter().text(
-                        circle_rect.center(),
+                        empty_badge_rect.center(),
                         egui::Align2::CENTER_CENTER,
                         "空",
                         egui::FontId::proportional(22.0),
@@ -1117,21 +1914,30 @@ impl ShowcaseApp {
                     );
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("规范要求空状态必须说明为空原因，并直接给出明确的下一步操作按钮。")
+                        RichText::new("当前筛选或搜索条件下没有匹配记录，可恢复示例数据或直接开始一次模拟核查。")
                             .size(m.secondary_size)
                             .color(p.text_secondary),
                     );
                     ui.add_space(16.0);
+                    let empty_action_w = shared_action_button_width(
+                        ui,
+                        m,
+                        &[
+                            ("恢复示例列表", ButtonKind::Primary),
+                            ("开始模拟核查", ButtonKind::Secondary),
+                        ],
+                    );
                     ui.horizontal(|ui| {
-                        ui.add_space((ui.available_width() - 250.0).max(0.0) / 2.0);
-                        if styled_button(
+                        let group_w = empty_action_w * 2.0 + 8.0;
+                        ui.add_space((ui.available_width() - group_w).max(0.0) / 2.0);
+                        if styled_button_fixed(
                             ui,
                             p,
                             m,
                             "恢复示例列表",
                             ButtonKind::Primary,
                             true,
-                            false,
+                            empty_action_w,
                         )
                         .clicked()
                         {
@@ -1141,14 +1947,14 @@ impl ShowcaseApp {
                             self.status_filter = "全部状态";
                             self.simulate_empty = false;
                         }
-                        if styled_button(
+                        if styled_button_fixed(
                             ui,
                             p,
                             m,
                             "开始模拟核查",
                             ButtonKind::Secondary,
                             !self.scanning,
-                            false,
+                            empty_action_w,
                         )
                         .clicked()
                         {
@@ -1360,15 +2166,23 @@ impl ShowcaseApp {
             ui.add_space(12.0);
 
             ui.horizontal_wrapped(|ui| {
-                for (label, kind, enabled) in [
+                let button_specs = [
                     ("主操作按钮", ButtonKind::Primary, true),
                     ("次操作按钮", ButtonKind::Secondary, true),
-                    ("幽灵轻量按钮", ButtonKind::Ghost, true),
                     ("危险操作按钮", ButtonKind::Danger, true),
                     ("禁用态主按钮", ButtonKind::Primary, false),
                     ("禁用态次按钮", ButtonKind::Secondary, false),
-                ] {
-                    if styled_button(ui, p, m, label, kind, enabled, false).clicked() {
+                ];
+                let shared_w = shared_action_button_width(
+                    ui,
+                    m,
+                    &button_specs
+                        .iter()
+                        .map(|(label, kind, _)| (*label, *kind))
+                        .collect::<Vec<_>>(),
+                );
+                for (label, kind, enabled) in button_specs {
+                    if styled_button_fixed(ui, p, m, label, kind, enabled, shared_w).clicked() {
                         self.demo_feedback = format!("已触发「{label}」，交互反馈已更新。");
                     }
                 }
@@ -1460,27 +2274,35 @@ impl ShowcaseApp {
 
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
-                    if styled_button(
+                    let input_action_w = shared_action_button_width(
+                        ui,
+                        m,
+                        &[
+                            ("模拟非法输入", ButtonKind::Secondary),
+                            ("恢复合法路径", ButtonKind::Secondary),
+                        ],
+                    );
+                    if styled_button_fixed(
                         ui,
                         p,
                         m,
                         "模拟非法输入",
                         ButtonKind::Secondary,
                         true,
-                        false,
+                        input_action_w,
                     )
                     .clicked()
                     {
                         demo_path = "invalid*path?".to_owned();
                     }
-                    if styled_button(
+                    if styled_button_fixed(
                         ui,
                         p,
                         m,
                         "恢复合法路径",
-                        ButtonKind::Ghost,
+                        ButtonKind::Secondary,
                         true,
-                        false,
+                        input_action_w,
                     )
                     .clicked()
                     {
@@ -1678,7 +2500,15 @@ impl ShowcaseApp {
                             ui.label(RichText::new(desc).size(m.caption_size).color(p.text_muted));
                         },
                     );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_control);
+                    let right_w = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(right_w, 0.0),
+                        egui::Layout::top_down(egui::Align::Max),
+                        |ui| {
+                            ui.set_width(right_w);
+                            add_control(ui);
+                        },
+                    );
                 });
             } else {
                 ui.vertical(|ui| {
@@ -1703,7 +2533,7 @@ impl ShowcaseApp {
                 p,
                 m,
                 "界面字体",
-                "默认按 egui-ui.md 嵌入方正公文楷体，可一键切微软雅黑 UI 实时对比",
+                        "默认嵌入方正公文楷体，可一键切微软雅黑 UI 实时对比",
                 260.0,
                 |ui| {
                     let mut font = cur_font;
@@ -1836,6 +2666,43 @@ impl ShowcaseApp {
             if let Some(dens) = next_density {
                 self.settings.density_mode = dens;
                 self.apply_visuals_and_save(ctx, "界面密度已更新", false);
+            }
+
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(10.0);
+
+            // 启动时侧栏形态
+            let mut next_sidebar: Option<SidebarMode> = None;
+            let cur_sidebar = self.settings.sidebar_mode;
+            responsive_setting_row(
+                ui,
+                p,
+                m,
+                "启动时侧栏",
+                "默认完整展示完整导航；也可选择缩略为窄栏与短标题，进入软件即生效",
+                230.0,
+                |ui| {
+                    let mut mode = cur_sidebar;
+                    if segment_bar(
+                        ui,
+                        p,
+                        m,
+                        &mut mode,
+                        &[
+                            (SidebarMode::Full, "完整展示"),
+                            (SidebarMode::Compact, "缩略显示"),
+                        ],
+                        "启动时侧栏",
+                    ) {
+                        next_sidebar = Some(mode);
+                    }
+                },
+            );
+            if let Some(mode) = next_sidebar {
+                self.settings.sidebar_mode = mode;
+                self.sidebar_width_dirty = true;
+                self.apply_visuals_and_save(ctx, "启动时侧栏形态已保存", false);
             }
         });
 
@@ -2037,7 +2904,7 @@ impl ShowcaseApp {
                 }
             );
             egui::Frame::new()
-                .fill(p.bg_canvas)
+                .fill(p.bg_surface_nested)
                 .stroke(Stroke::new(1.0, p.border_subtle))
                 .corner_radius(CornerRadius::ZERO)
                 .inner_margin(egui::Margin::same(14))
@@ -2070,6 +2937,25 @@ impl ShowcaseApp {
                     |ui| {
                         self.render_settings(ctx, ui, p, m);
                     },
+                    Some(|ui: &mut egui::Ui| -> bool {
+                        let mut close_clicked = false;
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if styled_button(
+                                ui,
+                                p,
+                                m,
+                                "关闭设置",
+                                ButtonKind::Secondary,
+                                true,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                close_clicked = true;
+                            }
+                        });
+                        close_clicked
+                    }),
                 );
                 if closed {
                     self.close_modal();
@@ -2089,6 +2975,7 @@ impl ShowcaseApp {
                     |ui| {
                         self.render_about(ctx, ui, p, m);
                     },
+                    None::<fn(&mut egui::Ui) -> bool>,
                 );
                 if closed {
                     self.close_modal();
@@ -2117,7 +3004,7 @@ impl ShowcaseApp {
                     "确认移除演示记录",
                     opened_at,
                     440.0,
-                    220.0,
+                    250.0,
                     |ui| {
                         ui.label(
                             RichText::new(format!(
@@ -2126,21 +3013,50 @@ impl ShowcaseApp {
                             .size(m.body_size)
                             .color(p.text_secondary),
                         );
-                        ui.add_space(18.0);
+                    },
+                    Some(|ui: &mut egui::Ui| -> bool {
+                        let mut close_clicked = false;
+                        let action_w = shared_action_button_width(
+                            ui,
+                            m,
+                            &[
+                                ("确认移除", ButtonKind::Danger),
+                                ("取消", ButtonKind::Secondary),
+                            ],
+                        );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if styled_button(ui, p, m, "确认移除", ButtonKind::Danger, true, false)
-                                .clicked()
+                            if styled_button_fixed(
+                                ui,
+                                p,
+                                m,
+                                "确认移除",
+                                ButtonKind::Danger,
+                                true,
+                                action_w,
+                            )
+                            .clicked()
                             {
                                 action = Some(true);
+                                close_clicked = true;
                             }
                             ui.add_space(8.0);
-                            if styled_button(ui, p, m, "取消", ButtonKind::Secondary, true, false)
-                                .clicked()
+                            if styled_button_fixed(
+                                ui,
+                                p,
+                                m,
+                                "取消",
+                                ButtonKind::Secondary,
+                                true,
+                                action_w,
+                            )
+                            .clicked()
                             {
                                 action = Some(false);
+                                close_clicked = true;
                             }
                         });
-                    },
+                        close_clicked
+                    }),
                 );
 
                 match action {
@@ -2164,10 +3080,48 @@ impl ShowcaseApp {
 impl eframe::App for ShowcaseApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.process_tray_events(ctx);
+        self.process_mcp_calls(ctx);
         self.tick_scan_if_running(ctx);
+        let window_geometry = ctx.input(|i| {
+            let viewport = i.viewport();
+            if viewport.minimized.unwrap_or(false)
+                || viewport.maximized.unwrap_or(false)
+                || viewport.fullscreen.unwrap_or(false)
+            {
+                None
+            } else {
+                Some((
+                    viewport.outer_rect.map(|rect| rect.min),
+                    viewport.inner_rect.map(|rect| rect.size()),
+                ))
+            }
+        });
+        if let Some((outer_pos, inner_size)) = window_geometry {
+            if let Some(pos) = outer_pos {
+                self.last_window_outer_pos = Some(pos);
+            }
+            if let Some(size) = inner_size {
+                self.last_window_inner_size = Some(size);
+            }
+        }
+        self.last_window_scale = ctx.pixels_per_point();
 
         if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Q)) {
             self.request_exit(ctx);
+        }
+        if self.modal == ActiveModal::None
+            && ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Comma))
+        {
+            self.open_modal(ActiveModal::Settings);
+        }
+        if self.modal == ActiveModal::None
+            && ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::F))
+        {
+            if self.page != Page::Workbench {
+                self.switch_page(ctx, Page::Workbench);
+            }
+            self.search_focus_requested = true;
+            ctx.request_repaint();
         }
 
         if ctx.input(|i| i.viewport().close_requested())
@@ -2201,14 +3155,16 @@ impl eframe::App for ShowcaseApp {
                             ui.scope_builder(egui::UiBuilder::new().max_rect(shifted), |ui| {
                                 ui.multiply_opacity(page_opacity);
                                 match self.page {
-                                    Page::Overview => self.render_overview(ui, p, m),
-                                    Page::Workbench => self.render_workbench(ctx, ui, p, m),
-                                    Page::Controls => self.render_controls(ui, p, m),
+            Page::Overview => self.render_overview(ui, p, m),
+            Page::Charts => self.render_charts(ui, p, m),
+            Page::Workbench => self.render_workbench(ctx, ui, p, m),
+            Page::Controls => self.render_controls(ui, p, m),
                                 }
                             });
                         } else {
                             match self.page {
                                 Page::Overview => self.render_overview(ui, p, m),
+                                Page::Charts => self.render_charts(ui, p, m),
                                 Page::Workbench => self.render_workbench(ctx, ui, p, m),
                                 Page::Controls => self.render_controls(ui, p, m),
                             }
@@ -2220,6 +3176,14 @@ impl eframe::App for ShowcaseApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let (Some(pos), Some(size)) = (self.last_window_outer_pos, self.last_window_inner_size) {
+            if size.x >= 160.0 && size.y >= 90.0 {
+                self.settings.window_pos = Some([pos.x, pos.y]);
+                self.settings.window_size = Some([size.x, size.y]);
+                self.settings.window_scale = Some(self.last_window_scale);
+                let _ = save_settings(&self.settings);
+            }
+        }
         self.tray.shutdown();
     }
 }

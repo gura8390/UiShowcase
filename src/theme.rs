@@ -5,11 +5,21 @@ use std::sync::Arc;
 /// 澄明原生工具风：全局 0px 纯直角（Win10 方块观感），所有控件、卡片与弹窗统一使用。
 pub const SQUARE_RADIUS: CornerRadius = CornerRadius::ZERO;
 
+/// 统一动效时长入口：毫秒；减少动画时返回 0ms，并硬钳位 <= 200ms。
+pub fn motion_duration(requested_ms: f32) -> f32 {
+    if crate::system::prefers_reduced_motion() {
+        0.0
+    } else {
+        requested_ms.clamp(0.0, 200.0)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
     pub bg_canvas: Color32,
     pub bg_surface: Color32,
+    pub bg_surface_nested: Color32,
     pub bg_control: Color32,
     pub bg_control_alt: Color32,
     pub bg_hover: Color32,
@@ -43,6 +53,9 @@ pub struct Palette {
     pub status_info_bg: Color32,
     pub status_info_border: Color32,
     pub focus_ring: Color32,
+    pub overlay_scrim: Color32,
+    /// 图表固定系列色（不随品牌强调色切换，顺序使用）
+    pub chart_series: [Color32; 6],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -186,6 +199,7 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
             dark: true,
             bg_canvas: Color32::from_rgb(0x0F, 0x14, 0x1B),
             bg_surface: Color32::from_rgb(0x17, 0x1D, 0x26),
+            bg_surface_nested: Color32::from_rgb(0x1C, 0x24, 0x30),
             bg_control: Color32::from_rgb(0x1D, 0x25, 0x31),
             bg_control_alt: Color32::from_rgb(0x13, 0x19, 0x22),
             bg_hover: Color32::from_rgb(0x24, 0x2E, 0x3C),
@@ -219,12 +233,22 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
             status_info_bg: Color32::from_rgb(0x1B, 0x2D, 0x40),
             status_info_border: Color32::from_rgb(0x2C, 0x4E, 0x70),
             focus_ring: ac_hov,
+            overlay_scrim: Color32::from_rgba_unmultiplied(0, 0, 0, 115),
+            chart_series: [
+                Color32::from_rgb(0x5E, 0xA6, 0xF8),
+                Color32::from_rgb(0x46, 0xC2, 0xB2),
+                Color32::from_rgb(0x81, 0x8C, 0xF8),
+                Color32::from_rgb(0xF5, 0xB0, 0x41),
+                Color32::from_rgb(0xF0, 0x7A, 0x8A),
+                Color32::from_rgb(0x98, 0xA6, 0xB8),
+            ],
         }
     } else {
         Palette {
             dark: false,
             bg_canvas: Color32::from_rgb(0xEE, 0xF1, 0xF6),
             bg_surface: Color32::WHITE,
+            bg_surface_nested: Color32::from_rgb(0xF7, 0xF9, 0xFC),
             bg_control: Color32::WHITE,
             bg_control_alt: Color32::from_rgb(0xF2, 0xF5, 0xF9),
             bg_hover: Color32::from_rgb(0xE9, 0xEE, 0xF5),
@@ -245,7 +269,7 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
             accent_subtle: ac_sub,
             status_success: Color32::from_rgb(0x10, 0x7C, 0x10),
             status_success_bg: Color32::from_rgb(0xEA, 0xF6, 0xEC),
-            status_success_border: Color32::from_rgb(0xB7, 0xDF, 0xBF),
+            status_success_border: Color32::from_rgb(0xBF, 0xE0, 0xC4),
             status_warning: Color32::from_rgb(0x9D, 0x5D, 0x00),
             status_warning_bg: Color32::from_rgb(0xFF, 0xF4, 0xCE),
             status_warning_border: Color32::from_rgb(0xEE, 0xD2, 0x7B),
@@ -258,6 +282,15 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
             status_info_bg: Color32::from_rgb(0xEB, 0xF4, 0xFC),
             status_info_border: Color32::from_rgb(0xB9, 0xD7, 0xF3),
             focus_ring: ac_pri,
+            overlay_scrim: Color32::from_rgba_unmultiplied(0, 0, 0, 115),
+            chart_series: [
+                Color32::from_rgb(0x1F, 0x6F, 0xEB),
+                Color32::from_rgb(0x0E, 0x7A, 0x6D),
+                Color32::from_rgb(0x4F, 0x46, 0xE5),
+                Color32::from_rgb(0xB4, 0x53, 0x09),
+                Color32::from_rgb(0xBE, 0x3E, 0x52),
+                Color32::from_rgb(0x5B, 0x6B, 0x80),
+            ],
         }
     }
 }
@@ -265,7 +298,7 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
 pub fn setup_fonts(ctx: &egui::Context, choice: FontChoice) {
     let mut fonts = egui::FontDefinitions::default();
 
-    // 静态嵌入方正公文楷体（符合 egui-ui.md）
+// 静态嵌入方正公文楷体（符合澄明原生工具风）
     fonts.font_data.insert(
         "fzgwkai".to_owned(),
         Arc::new(egui::FontData::from_static(include_bytes!(

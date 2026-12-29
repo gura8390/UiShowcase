@@ -28,6 +28,13 @@ pub enum FontChoice {
     MicrosoftYaHei,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SidebarMode {
+    #[default]
+    Full,
+    Compact,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -35,8 +42,12 @@ pub struct AppSettings {
     pub density_mode: DensityMode,
     pub accent_preset: AccentPreset,
     pub font_choice: FontChoice,
+    pub sidebar_mode: SidebarMode,
     pub close_to_tray: bool,
     pub start_minimized_on_autostart: bool,
+    pub window_pos: Option<[f32; 2]>,
+    pub window_size: Option<[f32; 2]>,
+    pub window_scale: Option<f32>,
 }
 
 impl Default for AppSettings {
@@ -46,8 +57,12 @@ impl Default for AppSettings {
             density_mode: DensityMode::Standard,
             accent_preset: AccentPreset::Blue,
             font_choice: FontChoice::FzGwKai,
+            sidebar_mode: SidebarMode::Full,
             close_to_tray: true,
             start_minimized_on_autostart: true,
+            window_pos: None,
+            window_size: None,
+            window_scale: None,
         }
     }
 }

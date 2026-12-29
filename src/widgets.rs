@@ -8,7 +8,6 @@ use eframe::egui::{
 pub enum ButtonKind {
     Primary,
     Secondary,
-    Ghost,
     Danger,
 }
 
@@ -18,6 +17,13 @@ pub enum StatusKind {
     Success,
     Warning,
     Danger,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StatusColors {
+    pub fg: Color32,
+    pub bg: Color32,
+    pub border: Color32,
 }
 
 pub fn surface_card<R>(
@@ -34,6 +40,40 @@ pub fn surface_card<R>(
         .show(ui, |ui| ui.vertical(add_contents).inner)
 }
 
+fn button_pad_x(kind: ButtonKind) -> f32 {
+    if matches!(kind, ButtonKind::Primary) {
+        18.0
+    } else {
+        14.0
+    }
+}
+
+fn action_button_intrinsic_width(
+    ui: &Ui,
+    m: DensityMetrics,
+    label: &str,
+    kind: ButtonKind,
+) -> f32 {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::proportional(m.body_size),
+        Color32::WHITE,
+    );
+    (galley.size().x + button_pad_x(kind) * 2.0).max(68.0)
+}
+
+/// 计算同一操作行内动作按钮的共享宽度：按该行最长文案所需宽度，最小 68pt。
+pub fn shared_action_button_width(
+    ui: &Ui,
+    m: DensityMetrics,
+    items: &[(&str, ButtonKind)],
+) -> f32 {
+    items
+        .iter()
+        .map(|(label, kind)| action_button_intrinsic_width(ui, m, label, *kind))
+        .fold(68.0_f32, f32::max)
+}
+
 /// 精确视觉居中按钮（带五态、2px 键盘焦点外描边、AccessKit 中文无障碍名称）
 pub fn styled_button(
     ui: &mut Ui,
@@ -44,17 +84,39 @@ pub fn styled_button(
     enabled: bool,
     full_width: bool,
 ) -> Response {
+    styled_button_impl(ui, p, m, label, kind, enabled, full_width, None)
+}
+
+/// 指定固定宽度的动作按钮，用于同排按钮共享等宽。
+pub fn styled_button_fixed(
+    ui: &mut Ui,
+    p: Palette,
+    m: DensityMetrics,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+    width: f32,
+) -> Response {
+    styled_button_impl(ui, p, m, label, kind, enabled, false, Some(width))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn styled_button_impl(
+    ui: &mut Ui,
+    p: Palette,
+    m: DensityMetrics,
+    label: &str,
+    kind: ButtonKind,
+    enabled: bool,
+    full_width: bool,
+    width_override: Option<f32>,
+) -> Response {
+    let enabled = enabled && ui.is_enabled();
     let font_id = FontId::proportional(m.body_size);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font_id.clone(), Color32::WHITE);
-    let pad_x = if matches!(kind, ButtonKind::Primary) {
-        18.0
-    } else {
-        14.0
-    };
-    let min_w = (galley.size().x + pad_x * 2.0).max(68.0);
-    let width = if full_width {
+    let min_w = action_button_intrinsic_width(ui, m, label, kind);
+    let width = if let Some(fixed_width) = width_override {
+        fixed_width.max(48.0)
+    } else if full_width {
         ui.available_width().max(48.0)
     } else {
         min_w
@@ -98,16 +160,6 @@ pub fn styled_button(
                         p.border_control
                     };
                     (bg, bd, p.text_primary)
-                }
-                ButtonKind::Ghost => {
-                    let bg = if pressed {
-                        p.bg_pressed
-                    } else if hovered {
-                        p.bg_hover
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    (bg, Color32::TRANSPARENT, p.text_primary)
                 }
                 ButtonKind::Danger => {
                     let bg = if pressed || hovered {
@@ -266,6 +318,13 @@ pub fn segment_bar<T: Copy + PartialEq>(
 ) -> bool {
     let mut changed = false;
     let enabled = ui.is_enabled();
+    // 每个分段按动作按钮宽度计算，段间等宽；分段过多导致超宽时应改用下拉选择。
+    let option_width = options
+        .iter()
+        .map(|(_, label)| {
+            action_button_intrinsic_width(ui, m, label, ButtonKind::Secondary)
+        })
+        .fold(68.0_f32, f32::max);
     egui::Frame::new()
         .fill(if enabled { p.bg_control_alt } else { p.bg_disabled })
         .stroke(Stroke::new(1.0, p.border_subtle))
@@ -277,12 +336,7 @@ pub fn segment_bar<T: Copy + PartialEq>(
                 for &(val, label) in options {
                     let selected = *current == val;
                     let font_id = FontId::proportional(m.secondary_size);
-                    let galley = ui.painter().layout_no_wrap(
-                        label.to_owned(),
-                        font_id.clone(),
-                        p.text_primary,
-                    );
-                    let size = Vec2::new((galley.size().x + 22.0).max(52.0), m.control_height - 6.0);
+                    let size = Vec2::new(option_width, (m.control_height - 4.0).max(20.0));
                     let sense = if enabled { Sense::click() } else { Sense::hover() };
                     let (rect, resp) = ui.allocate_exact_size(size, sense);
                     resp.widget_info(|| {
@@ -422,11 +476,7 @@ pub fn toggle_switch(
             StrokeKind::Inside,
         );
 
-        let anim_secs = if crate::system::prefers_reduced_motion() {
-            0.0
-        } else {
-            0.10
-        };
+        let anim_secs = crate::theme::motion_duration(100.0) / 1000.0;
         let t = ui.ctx().animate_bool_with_time(response.id, *checked, anim_secs);
         let thumb_r = if pressed { 7.5 } else { 7.0 };
         let x_off = track_rect.left() + 4.0 + 7.0;
@@ -465,7 +515,11 @@ pub fn toggle_switch(
 
 /// 语义状态徽章（视觉居中直角块；非交互展示标签允许拖选复制）
 pub fn status_badge(ui: &mut Ui, p: Palette, m: DensityMetrics, text: &str, kind: StatusKind) {
-    let (fg, bg, bd) = status_colors(p, kind);
+    let StatusColors {
+        fg,
+        bg,
+        border: bd,
+    } = status_colors(p, kind);
     let font_id = FontId::proportional(m.caption_size);
     let galley = ui
         .painter()
@@ -503,7 +557,11 @@ pub fn status_banner(
     title: &str,
     desc: &str,
 ) {
-    let (fg, bg, bd) = status_colors(p, kind);
+    let StatusColors {
+        fg,
+        bg,
+        border: bd,
+    } = status_colors(p, kind);
     egui::Frame::new()
         .fill(bg)
         .stroke(Stroke::new(1.0, bd))
@@ -525,8 +583,8 @@ pub fn status_banner(
         });
 }
 
-pub fn status_colors(p: Palette, kind: StatusKind) -> (Color32, Color32, Color32) {
-    match kind {
+pub fn status_colors(p: Palette, kind: StatusKind) -> StatusColors {
+    let (fg, bg, border) = match kind {
         StatusKind::Info => (p.status_info, p.status_info_bg, p.status_info_border),
         StatusKind::Success => (
             p.status_success,
@@ -538,8 +596,13 @@ pub fn status_colors(p: Palette, kind: StatusKind) -> (Color32, Color32, Color32
             p.status_warning_bg,
             p.status_warning_border,
         ),
-        StatusKind::Danger => (p.status_danger, p.status_danger_bg, p.status_danger_border),
-    }
+        StatusKind::Danger => (
+            p.status_danger,
+            p.status_danger_bg,
+            p.status_danger_border,
+        ),
+    };
+    StatusColors { fg, bg, border }
 }
 
 struct WorkbenchCols {
@@ -811,11 +874,20 @@ pub fn workbench_task_row(
         );
 
             // 列 3：状态方形徽章（几何居中）
-        let (fg, badge_bg, badge_bd) = if enabled {
+        let status_colors = if enabled {
             status_colors(p, kind)
         } else {
-            (p.text_disabled, p.bg_disabled, p.border_subtle)
+            StatusColors {
+                fg: p.text_disabled,
+                bg: p.bg_disabled,
+                border: p.border_subtle,
+            }
         };
+        let (fg, badge_bg, badge_bd) = (
+            status_colors.fg,
+            status_colors.bg,
+            status_colors.border,
+        );
         let badge_font = FontId::proportional(m.caption_size);
         let badge_galley = painter.layout_no_wrap(status.to_owned(), badge_font.clone(), fg);
         let badge_w = (badge_galley.size().x + 18.0).min(cols.status_width);
@@ -1080,10 +1152,13 @@ pub fn styled_dropdown(
             );
         }
 
-        // 左侧当前选项文字（严格裁剪不碰右侧箭头）
-        let text_left = rect.left() + 12.0;
-        let chevron_area_w = 28.0;
-        let text_max_w = (rect.width() - 12.0 - chevron_area_w).max(32.0);
+        // 触发器当前选项：文字与紧随其后的矢量箭头作为整体，在触发框内几何居中；
+        // 仅在文字超长时按可用宽度省略号截断。
+        let edge_pad = 12.0;
+        let arrow_w = 8.0;
+        let arrow_gap = 6.0;
+        let text_max_w =
+            (rect.width() - edge_pad * 2.0 - arrow_w - arrow_gap).max(32.0);
         let galley = layout_ellipsized(
             painter,
             current,
@@ -1091,17 +1166,21 @@ pub fn styled_dropdown(
             fg,
             text_max_w,
         );
+        let text_w = galley.size().x;
+        let group_w = text_w + arrow_gap + arrow_w;
+        let group_left = rect.center().x - group_w * 0.5;
+        let text_left = group_left;
         let text_y = rect.center().y - galley.size().y * 0.5;
-        let text_clip = egui::Rect::from_min_size(
-            egui::pos2(text_left, rect.top() + 2.0),
-            Vec2::new(text_max_w, rect.height() - 4.0),
+        let text_clip = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + edge_pad, rect.top() + 2.0),
+            egui::pos2(rect.right() - edge_pad, rect.bottom() - 2.0),
         );
         painter
             .with_clip_rect(text_clip)
             .galley(egui::pos2(text_left, text_y), galley, fg);
 
-        // 右侧精致抗锯齿矢量折线箭头（展开时翻转朝上）
-        let cx = rect.right() - 15.0;
+        // 紧随文字之后的抗锯齿矢量折线箭头（展开时翻转朝上）
+        let cx = group_left + text_w + arrow_gap + arrow_w * 0.5;
         let cy = rect.center().y;
         let arrow_stroke = Stroke::new(1.5, arrow_color);
         if now_open {
@@ -1221,7 +1300,7 @@ pub fn styled_dropdown(
     changed
 }
 
-/// 自绘高对比度滑动条（完整五态 + 明确底轨 + 强调色已选导轨 + 圆形滑钮 + 键盘微调 + AccessKit Slider 语义）
+/// 自绘高对比度滑动条（完整五态 + 明确底轨 + 强调色已选导轨 + 方形滑钮 + 键盘微调 + AccessKit Slider 语义）
 pub fn styled_slider(
     ui: &mut Ui,
     p: Palette,
@@ -1378,7 +1457,7 @@ pub fn status_banner_grid(
     let layouts: Vec<_> = items
         .iter()
         .map(|&(kind, title, desc)| {
-            let (fg, _, _) = status_colors(p, kind);
+            let fg = status_colors(p, kind).fg;
             let tg = layout_left_wrapped(
                 painter,
                 title,
@@ -1416,7 +1495,11 @@ pub fn status_banner_grid(
                 }
                 let (kind, title, desc) = items[idx];
                 let (ref tg, ref dg) = layouts[idx];
-                let (fg, bg, bd) = status_colors(p, kind);
+                let StatusColors {
+                    fg,
+                    bg,
+                    border: bd,
+                } = status_colors(p, kind);
 
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(bw, box_h), Sense::hover());
                 resp.widget_info(|| {
@@ -1612,10 +1695,7 @@ pub fn equal_height_card_pair(
     }
 }
 
-/// 统一居中模态弹窗容器（全站所有弹窗——设置、关于、二次确认——遵循同一视觉与动画标准）：
-/// - 从主窗口正中央向外缓出缩放（0.88 -> 1.0）+ 淡入（160ms，遵循系统「减少动画」降级为 0ms）；
-/// - 动画完成后零空闲重绘；
-/// - 支持 Esc、点击遮罩与右上角「关闭」按钮关闭，内置纵向滚动确保最小窗口下内容完整可操作。
+/// 居中模态弹窗（0px 直角、内容区独立滚动、右留槽 12pt、可选固定底栏、焦点陷阱与关闭归还焦点）
 #[allow(clippy::too_many_arguments)]
 pub fn centered_modal(
     ctx: &egui::Context,
@@ -1627,14 +1707,10 @@ pub fn centered_modal(
     target_w: f32,
     target_h: f32,
     add_contents: impl FnOnce(&mut Ui),
+    add_footer: Option<impl FnOnce(&mut Ui) -> bool>,
 ) -> bool {
-    let mut should_close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-
-    let duration_secs = if crate::system::prefers_reduced_motion() {
-        0.0_f32
-    } else {
-        0.16_f32
-    };
+    let screen = ctx.viewport_rect();
+    let duration_secs = crate::theme::motion_duration(160.0) / 1000.0;
     let raw_t = if duration_secs <= 0.0 {
         1.0
     } else {
@@ -1649,92 +1725,150 @@ pub fn centered_modal(
     let ease = 1.0 - (1.0 - raw_t).powi(3);
     let scale = egui::lerp(0.88..=1.0, ease);
 
-    let screen = ctx.viewport_rect();
-    let scrim_alpha = (115.0 * ease).round() as u8;
-    egui::Area::new(egui::Id::new(("modal_scrim", id_salt)))
-        .fixed_pos(screen.min)
-        .order(egui::Order::Middle)
-        .show(ctx, |ui| {
-            let (_, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter()
-                .rect_filled(screen, CornerRadius::ZERO, Color32::from_black_alpha(scrim_alpha));
-            if resp.clicked() {
-                should_close = true;
-            }
-        });
-
     let clamped_w = target_w.min((screen.width() - 48.0).max(320.0));
     let clamped_h = target_h.min((screen.height() - 48.0).max(180.0));
     let cur_w = (clamped_w * scale).round();
     let cur_h = (clamped_h * scale).round();
-    let modal_rect = egui::Rect::from_center_size(screen.center(), Vec2::new(cur_w, cur_h));
+    let inner_w = (cur_w - 40.0).max(260.0);
+    let inner_h = (cur_h - 40.0).max(120.0);
 
-    egui::Area::new(egui::Id::new(("modal_dialog", id_salt)))
-        .fixed_pos(modal_rect.min)
-        .order(egui::Order::Foreground)
+    let focus_state_id = egui::Id::new(("modal_prev_focus", id_salt));
+    let first_frame = ctx
+        .data(|d| d.get_temp::<Option<egui::Id>>(focus_state_id))
+        .is_none();
+    if first_frame {
+        let previous = ctx.memory(|memory| memory.focused());
+        ctx.data_mut(|d| d.insert_temp(focus_state_id, previous));
+    }
+
+    let scrim_alpha = (p.overlay_scrim.a() as f32 * ease).round() as u8;
+    let scrim = Color32::from_rgba_unmultiplied(
+        p.overlay_scrim.r(),
+        p.overlay_scrim.g(),
+        p.overlay_scrim.b(),
+        scrim_alpha,
+    );
+    let frame = egui::Frame::new()
+        .fill(p.bg_surface)
+        .stroke(Stroke::new(1.0, p.border_control))
+        .corner_radius(CornerRadius::ZERO)
+        .inner_margin(egui::Margin::same(20));
+
+    let mut close_clicked = false;
+    let modal_response = egui::Modal::new(egui::Id::new(("modal_dialog", id_salt)))
+        .backdrop_color(scrim)
+        .frame(frame)
         .show(ctx, |ui| {
             ui.multiply_opacity(ease);
-            egui::Frame::new()
-                .fill(p.bg_surface)
-                .stroke(Stroke::new(1.0, p.border_control))
-                .corner_radius(CornerRadius::ZERO)
-                .inner_margin(egui::Margin::same(20))
-                .show(ui, |ui| {
-                    let inner_w = (cur_w - 40.0).max(260.0);
-                    let inner_h = (cur_h - 40.0).max(120.0);
-                    ui.set_min_size(Vec2::new(inner_w, inner_h));
-                    ui.set_max_size(Vec2::new(inner_w, inner_h));
-                    ui.vertical(|ui| {
-                        ui.set_width(inner_w);
-                        ui.horizontal(|ui| {
-                            ui.set_width(inner_w);
+            ui.set_min_size(Vec2::new(inner_w, inner_h));
+            ui.set_max_size(Vec2::new(inner_w, inner_h));
+            ui.vertical(|ui| {
+                ui.set_width(inner_w);
+                let header_h = m.control_height.max(28.0);
+                let close_w =
+                    shared_action_button_width(ui, m, &[("关闭", ButtonKind::Secondary)]);
+                ui.horizontal(|ui| {
+                    ui.set_width(inner_w);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.add_space(close_w + 8.0);
+                    let center_w = (inner_w - 2.0 * (close_w + 8.0)).max(80.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(center_w, header_h),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
                             ui.label(
                                 egui::RichText::new(title)
                                     .size(m.h2_size)
                                     .color(p.text_primary),
                             );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let close_resp = styled_button(
-                                        ui,
-                                        p,
-                                        m,
-                                        "关闭",
-                                        ButtonKind::Ghost,
-                                        true,
-                                        false,
-                                    );
-                                    close_resp.widget_info(|| {
-                                        WidgetInfo::labeled(WidgetType::Button, true, "关闭弹窗")
-                                    });
-                                    if close_resp.clicked() {
-                                        should_close = true;
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(10.0);
-                        let (sep, _) = ui.allocate_exact_size(
-                            Vec2::new(inner_w, 1.0),
-                            Sense::hover(),
-                        );
-                        ui.painter().line_segment(
-                            [sep.left_center(), sep.right_center()],
-                            Stroke::new(1.0, p.border_subtle),
-                        );
-                        ui.add_space(12.0);
+                        },
+                    );
+                    ui.add_space(8.0);
+                    let close_resp = styled_button_fixed(
+                        ui,
+                        p,
+                        m,
+                        "关闭",
+                        ButtonKind::Secondary,
+                        true,
+                        close_w,
+                    );
+                    close_resp.widget_info(|| {
+                        WidgetInfo::labeled(WidgetType::Button, true, "关闭弹窗")
+                    });
+                    if first_frame {
+                        close_resp.request_focus();
+                    }
+                    if close_resp.clicked() {
+                        close_clicked = true;
+                    }
+                });
+                ui.add_space(10.0);
+                let (sep, _) =
+                    ui.allocate_exact_size(Vec2::new(inner_w, 1.0), Sense::hover());
+                ui.painter().line_segment(
+                    [sep.left_center(), sep.right_center()],
+                    Stroke::new(1.0, p.border_subtle),
+                );
+                ui.add_space(12.0);
 
+                let has_footer = add_footer.is_some();
+                let footer_block = if has_footer {
+                    1.0 + 10.0 + m.control_height
+                } else {
+                    0.0
+                };
+                let scroll_h = (inner_h - header_h - 23.0 - footer_block).max(80.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(inner_w, scroll_h),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
                         egui::ScrollArea::vertical()
                             .id_salt(("modal_scroll", id_salt))
+                            .max_height(scroll_h)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                let content_w = (ui.available_width() - 12.0).max(120.0);
+                                ui.set_width(content_w);
+                                ui.set_max_width(content_w);
                                 add_contents(ui);
                             });
-                    });
-                });
+                    },
+                );
+
+                if let Some(footer) = add_footer {
+                    let (sep, _) =
+                        ui.allocate_exact_size(Vec2::new(inner_w, 1.0), Sense::hover());
+                    ui.painter().line_segment(
+                        [sep.left_center(), sep.right_center()],
+                        Stroke::new(1.0, p.border_subtle),
+                    );
+                    ui.add_space(10.0);
+                    let mut footer_requested_close = false;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(inner_w, m.control_height),
+                        egui::Layout::top_down(egui::Align::Max),
+                        |ui| {
+                            ui.set_width(inner_w);
+                            footer_requested_close = footer(ui);
+                        },
+                    );
+                    if footer_requested_close {
+                        close_clicked = true;
+                    }
+                }
+            });
         });
 
+    let should_close = modal_response.should_close() || close_clicked;
+    if should_close {
+        if let Some(previous) = ctx
+            .data(|d| d.get_temp::<Option<egui::Id>>(focus_state_id))
+            .flatten()
+        {
+            ctx.memory_mut(|memory| memory.request_focus(previous));
+        }
+        ctx.data_mut(|d| d.remove::<Option<egui::Id>>(focus_state_id));
+    }
     should_close
 }

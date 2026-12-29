@@ -83,6 +83,17 @@ function Find-ByNameContains([System.Windows.Automation.AutomationElement]$root,
     return $null
 }
 
+function Find-ByControlType([System.Windows.Automation.AutomationElement]$root, $controlType, [int]$timeoutMs = 4000) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $cond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, $controlType)
+    while ($sw.ElapsedMilliseconds -lt $timeoutMs) {
+        $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+        if ($null -ne $el) { return $el }
+        Start-Sleep -Milliseconds 80
+    }
+    return $null
+}
 function Trigger-Control([System.Windows.Automation.AutomationElement]$el, [string]$desc) {
     if ($null -eq $el) { throw "未找到控件：$desc" }
     $obj = $null
@@ -213,12 +224,14 @@ try {
     if ($h1El.Current.BoundingRectangle.Bottom -gt ($h2El.Current.BoundingRectangle.Top + 2)) {
         throw "字体层级 H1 与 H2 未纵向堆叠（H1.Bottom=$($h1El.Current.BoundingRectangle.Bottom), H2.Top=$($h2El.Current.BoundingRectangle.Top)）"
     }
-    # 验证左侧分栏约 1:9 比例，仅保留 3 个内容页；右上角放置「设置」「关于」，无原快捷切换控件
+    # 验证左侧分栏约 1:9 比例，仅保留 4 个内容页；右上角放置「设置」「关于」，无原快捷切换控件
     $winRectFull = $win.Current.BoundingRectangle
     $navRect = $navOverview.Current.BoundingRectangle
     $navRatio = $navRect.Width / $winRectFull.Width
-    if ($navRatio -lt 0.05 -or $navRatio -gt 0.16) {
-        throw "左侧导航栏占比偏离 1:9 目标（导航项宽=$($navRect.Width)，窗口宽=$($winRectFull.Width)，比例=$([math]::Round($navRatio, 3))）"
+    $navScale = if ($navRect.Height -gt 0) { $navRect.Height / 36.0 } else { 1.0 }
+    $navLogicalW = $navRect.Width / $navScale
+    if ($navLogicalW -lt 170 -or $navLogicalW -gt 190) {
+        throw "默认完整模式侧栏导航项宽度应约 176 pt（面板 192 pt，逻辑宽=$([math]::Round($navLogicalW, 1))，导航项高=$($navRect.Height)，缩放=$([math]::Round($navScale, 2))）"
     }
     if ($null -ne (Find-ByName $win "导航：主题与设置" 250) -or $null -ne (Find-ByName $win "导航：关于与环境" 250)) {
         throw "左侧分栏不应再保留「主题与设置」或「关于与环境」"
@@ -243,7 +256,7 @@ try {
     if ($null -eq (Find-ByNameContains $win "#EEF1F6" 3000)) {
         throw "浅色模式下未读取到 BgCanvas 色值 #EEF1F6"
     }
-    Add-Pass "左侧 1:9 分栏、右上角「设置 / 关于」布局与总览页原则卡/色板核验通过（侧栏占比=$([math]::Round($navRatio * 100, 1))%）"
+    Add-Pass "左侧默认完整侧栏、右上角「设置 / 关于」布局与总览页原则卡/色板核验通过（侧栏占比=$([math]::Round($navRatio * 100, 1))%）"
 
     # 4. 打开居中「设置」弹窗：验证字体切换、浅/深色切换、紧凑密度收缩与启动文件夹 .lnk 快捷方式管理
     $stdH = [math]::Round((Find-ByName $win "导航：总览与色板").Current.BoundingRectangle.Height, 1)
@@ -362,7 +375,24 @@ try {
     Start-Sleep -Milliseconds 300
     Trigger-Control (Find-ByName $win "取消") "二次确认弹窗取消按钮"
     Start-Sleep -Milliseconds 250
-    Add-Pass "典型工具界面四列列表不重叠、行切换详情、空状态与二次确认弹窗验收通过"
+    # 验证进度条以自身为锚点：运行中与完成状态左边界保持一致
+    $startScanBtn = Find-ByName $win "开始模拟核查" 3000
+    if ($null -eq $startScanBtn) { throw "典型工具界面未找到开始模拟核查按钮" }
+    Trigger-Control $startScanBtn "开始模拟核查"
+    Start-Sleep -Milliseconds 60
+    $progress = Find-ByControlType $win ([System.Windows.Automation.ControlType]::ProgressBar) 2500
+    if ($null -eq $progress) { throw "开始模拟核查后未显示进度条" }
+    $scanBarLeft = $progress.Current.BoundingRectangle.Left
+    $scanBarWidth = $progress.Current.BoundingRectangle.Width
+    if ($null -eq (Find-ByNameContains $win "已完成核查" 6000)) { throw "模拟核查未完成" }
+    Start-Sleep -Milliseconds 150
+    $doneProgress = Find-ByControlType $win ([System.Windows.Automation.ControlType]::ProgressBar) 2000
+    if ($null -eq $doneProgress) { throw "模拟核查完成后进度条消失" }
+    $doneBarLeft = $doneProgress.Current.BoundingRectangle.Left
+    $doneBarWidth = $doneProgress.Current.BoundingRectangle.Width
+    if ([math]::Abs($scanBarLeft - $doneBarLeft) -gt 4 -or [math]::Abs($scanBarWidth - $doneBarWidth) -gt 4) {
+        throw "进度条随状态文案长度发生位移（运行中 left=$scanBarLeft width=$scanBarWidth，完成 left=$doneBarLeft width=$doneBarWidth）"
+    }    Add-Pass "典型工具界面四列列表不重叠、行切换详情、空状态与二次确认弹窗验收通过"
 
     # 7. 控件与交互态：几何布局不重叠 + 五态反馈 + 内联错误 + 开关 TogglePattern
     Trigger-Control (Find-ByName $win "导航：控件与交互态") "导航：控件与交互态"
@@ -436,6 +466,45 @@ try {
     }
     Add-Pass "控件页双列与状态反馈 2×2 网格几何对齐、五态反馈、内联报错与开关 TogglePattern 验收通过"
 
+    # 7.5 统计图页：折线图 / 条形图、空错状态与数据表回退
+    Trigger-Control (Find-ByName $win "导航：统计图") "导航：统计图"
+    Start-Sleep -Milliseconds 300
+    $lineChart = Find-ByNameContains $win "折线图：月度索引文件数" 3000
+    $barChart = Find-ByNameContains $win "条形图：分类文件数量" 3000
+    if ($null -eq $lineChart -or $null -eq $barChart) { throw "统计图页缺少折线图或条形图无障碍节点" }
+    if ($lineChart.Current.BoundingRectangle.Right -gt ($win.Current.BoundingRectangle.Right + 2) -or $barChart.Current.BoundingRectangle.Right -gt ($win.Current.BoundingRectangle.Right + 2)) { throw "统计图越出窗口右边界" }
+    if ($lineChart.Current.BoundingRectangle.Right -ge $barChart.Current.BoundingRectangle.Left) { throw "统计图双列发生横向重叠" }
+    $chartStateCombo = Find-ByNameContains $win "统计图状态：正常" 3000
+    if ($null -eq $chartStateCombo) { throw "统计图状态演示未使用状态下拉选择框" }
+    Trigger-Control $chartStateCombo "展开统计图状态下拉框"
+    Start-Sleep -Milliseconds 250
+    $emptyOpt = Find-ByName $win "空状态" 3000
+    if ($null -eq $emptyOpt) { throw "统计图状态下拉未显示选项「空状态」" }
+    Trigger-Control $emptyOpt "选择空状态"
+    Start-Sleep -Milliseconds 250
+    if ($null -eq (Find-ByNameContains $win "统计图状态：空状态" 3000)) { throw "统计图状态下拉未更新为「空状态」" }
+    if ($null -eq (Find-ByNameContains $win "暂无数据" 3000)) { throw "统计图空状态未呈现「暂无数据」" }
+    $chartStateCombo = Find-ByNameContains $win "统计图状态：空状态" 3000
+    Trigger-Control $chartStateCombo "展开统计图状态下拉框"
+    Start-Sleep -Milliseconds 250
+    $errorOpt = Find-ByName $win "错误" 3000
+    if ($null -eq $errorOpt) { throw "统计图状态下拉未显示选项「错误」" }
+    Trigger-Control $errorOpt "选择错误"
+    Start-Sleep -Milliseconds 250
+    if ($null -eq (Find-ByNameContains $win "统计图状态：错误" 3000)) { throw "统计图状态下拉未更新为「错误」" }
+    if ($null -eq (Find-ByNameContains $win "图表数据加载失败" 3000)) { throw "统计图错误状态未呈现错误文案" }
+    Trigger-Control (Find-ByName $win "重试") "统计图错误状态重试"
+    Start-Sleep -Milliseconds 250
+    if ($null -eq (Find-ByNameContains $win "折线图：月度索引文件数" 3000)) { throw "重试后统计图未恢复正常" }
+    if ($null -eq (Find-ByNameContains $win "统计图状态：正常" 3000)) { throw "重试后统计图状态下拉未恢复为正常" }
+    Trigger-Control (Find-ByName $win "查看数据表") "查看数据表"
+    Start-Sleep -Milliseconds 250
+    if ($null -eq (Find-ByName $win "数据表回退（可选中复制）" 3000)) { throw "统计图数据表回退未呈现" }
+    Trigger-Control (Find-ByName $win "返回图表") "返回图表"
+    Start-Sleep -Milliseconds 250
+    if ($null -eq (Find-ByNameContains $win "折线图：月度索引文件数" 3000)) { throw "返回图表后折线图未恢复显示" }
+    Add-Pass "统计图页折线图 / 条形图、空错状态、重试与数据表回退验收通过"
+
     # 8. 最小窗口（820×540 逻辑尺寸）窄窗响应式零溢出与侧栏 1:9 比例跟随核验
     $tfObj = $null
     if ($win.TryGetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern, [ref]$tfObj)) {
@@ -451,17 +520,18 @@ try {
         $minNavW = (Find-ByName $win "导航：总览与色板" 3000).Current.BoundingRectangle.Width
         $minNavRatio = $minNavW / $wRectMin.Width
         if ($minNavRatio -lt 0.05 -or $minNavRatio -gt 0.16) {
-            throw "最小窗口下左侧分栏未按 1:9 比例缩放（导航宽=$minNavW，窗口宽=$($wRectMin.Width)）"
+            throw "最小窗口下左侧分栏未自动折叠为 84 pt 窄栏（导航宽=$minNavW，窗口宽=$($wRectMin.Width)）"
         }
 
         foreach ($navCheck in @(
             @{ Nav = "导航：总览与色板"; Probe = "原则卡片：04 · 居中与无障碍" },
             @{ Nav = "导航：典型工具界面"; Probe = "搜索核查记录" },
-            @{ Nav = "导航：控件与交互态"; Probe = "并发扫描阈值" }
+            @{ Nav = "导航：控件与交互态"; Probe = "并发扫描阈值" },
+            @{ Nav = "导航：统计图"; Probe = "折线图：月度索引文件数" }
         )) {
             Trigger-Control (Find-ByName $win $navCheck.Nav 3000) $navCheck.Nav
             Start-Sleep -Milliseconds 250
-            $probeEl = Find-ByName $win $navCheck.Probe 3000
+            $probeEl = Find-ByNameContains $win $navCheck.Probe 3000
             if ($null -eq $probeEl) {
                 throw "最小窗口下未找到节点「$($navCheck.Probe)」"
             }
@@ -471,7 +541,7 @@ try {
         }
         $tfObj.Resize($origW, $origH)
         Start-Sleep -Milliseconds 300
-        Add-Pass "最小窗口（820×540）侧栏 1:9 缩放与三页面零横向溢出验收通过（占比=$([math]::Round($minNavRatio * 100, 1))%）"
+        Add-Pass "最小窗口（820×540）侧栏缩放与四页面零横向溢出验收通过（占比=$([math]::Round($minNavRatio * 100, 1))%）"
     }
 
     # 10. 正常退出应用（无 Shell_TrayWnd 时通过右上角唯一窗口关闭键退出，有托盘时通过托盘退出通道退出）
