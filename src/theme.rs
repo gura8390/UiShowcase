@@ -2,6 +2,9 @@ use crate::settings::{AccentPreset, DensityMode, FontChoice, ThemeMode};
 use eframe::egui::{self, Color32, CornerRadius, Shadow, Stroke};
 use std::sync::Arc;
 
+/// 澄明预览版：全局 0px 纯直角（Win10 方块观感），所有控件、卡片与弹窗统一使用。
+pub const SQUARE_RADIUS: CornerRadius = CornerRadius::ZERO;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
@@ -65,14 +68,14 @@ impl DensityMetrics {
         let kai_bump = if font == FontChoice::FzGwKai { 1.0 } else { 0.0 };
         match mode {
             DensityMode::Standard => Self {
-                header_pad_x: 26,
-                header_pad_y: 16,
-                page_pad: 24,
-                card_pad: 20,
-                section_gap: 20.0,
-                row_gap: 12.0,
-                control_height: 36.0,
-                nav_item_height: 40.0,
+                header_pad_x: 24,
+                header_pad_y: 14,
+                page_pad: 20,
+                card_pad: 16,
+                section_gap: 16.0,
+                row_gap: 10.0,
+                control_height: 34.0,
+                nav_item_height: 36.0,
                 body_size: 14.0 + kai_bump,
                 secondary_size: 13.0 + kai_bump,
                 caption_size: 12.0 + kai_bump,
@@ -83,12 +86,12 @@ impl DensityMetrics {
             DensityMode::Compact => Self {
                 header_pad_x: 16,
                 header_pad_y: 10,
-                page_pad: 14,
+                page_pad: 12,
                 card_pad: 12,
                 section_gap: 10.0,
                 row_gap: 8.0,
                 control_height: 28.0,
-                nav_item_height: 32.0,
+                nav_item_height: 30.0,
                 body_size: 13.0 + kai_bump,
                 secondary_size: 12.0 + kai_bump,
                 caption_size: 11.5 + kai_bump,
@@ -113,20 +116,20 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
 
     let (ac_pri, ac_hov, ac_prs, ac_sub, bg_sel, on_ac) = match (accent, dark) {
         (AccentPreset::Blue, false) => (
-            Color32::from_rgb(0x0F, 0x6C, 0xBD),
-            Color32::from_rgb(0x11, 0x5E, 0xA3),
-            Color32::from_rgb(0x0C, 0x4B, 0x85),
-            Color32::from_rgb(0xEB, 0xF4, 0xFC),
-            Color32::from_rgb(0xE6, 0xF1, 0xFB),
+            Color32::from_rgb(0x1F, 0x6F, 0xEB),
+            Color32::from_rgb(0x15, 0x57, 0xC0),
+            Color32::from_rgb(0x0F, 0x46, 0x99),
+            Color32::from_rgb(0xE8, 0xF1, 0xFE),
+            Color32::from_rgb(0xE1, 0xEC, 0xFD),
             Color32::WHITE,
         ),
         (AccentPreset::Blue, true) => (
-            Color32::from_rgb(0x4E, 0xA8, 0xF5),
-            Color32::from_rgb(0x6B, 0xB7, 0xF7),
-            Color32::from_rgb(0x38, 0x92, 0xE0),
-            Color32::from_rgb(0x1D, 0x32, 0x47),
-            Color32::from_rgb(0x1F, 0x36, 0x4D),
-            Color32::from_rgb(0x0D, 0x11, 0x17),
+            Color32::from_rgb(0x5E, 0xA6, 0xF8),
+            Color32::from_rgb(0x7B, 0xB8, 0xFB),
+            Color32::from_rgb(0x3F, 0x8F, 0xE8),
+            Color32::from_rgb(0x16, 0x28, 0x3F),
+            Color32::from_rgb(0x1B, 0x31, 0x4C),
+            Color32::from_rgb(0x08, 0x10, 0x18),
         ),
         (AccentPreset::Teal, false) => (
             Color32::from_rgb(0x0E, 0x7A, 0x6D),
@@ -181,22 +184,22 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
     if dark {
         Palette {
             dark: true,
-            bg_canvas: Color32::from_rgb(0x18, 0x1A, 0x1F),
-            bg_surface: Color32::from_rgb(0x22, 0x25, 0x2C),
-            bg_control: Color32::from_rgb(0x2A, 0x2E, 0x37),
-            bg_control_alt: Color32::from_rgb(0x1E, 0x21, 0x28),
-            bg_hover: Color32::from_rgb(0x32, 0x37, 0x43),
-            bg_pressed: Color32::from_rgb(0x3B, 0x41, 0x50),
+            bg_canvas: Color32::from_rgb(0x0F, 0x14, 0x1B),
+            bg_surface: Color32::from_rgb(0x17, 0x1D, 0x26),
+            bg_control: Color32::from_rgb(0x1D, 0x25, 0x31),
+            bg_control_alt: Color32::from_rgb(0x13, 0x19, 0x22),
+            bg_hover: Color32::from_rgb(0x24, 0x2E, 0x3C),
+            bg_pressed: Color32::from_rgb(0x2E, 0x3A, 0x4B),
             bg_selected: bg_sel,
-            bg_disabled: Color32::from_rgb(0x20, 0x23, 0x2A),
-            text_primary: Color32::from_rgb(0xF2, 0xF4, 0xF8),
-            text_secondary: Color32::from_rgb(0xAE, 0xB8, 0xC6),
-            text_muted: Color32::from_rgb(0x8C, 0x97, 0xA6),
-            text_disabled: Color32::from_rgb(0x5C, 0x65, 0x73),
+            bg_disabled: Color32::from_rgb(0x14, 0x1A, 0x22),
+            text_primary: Color32::from_rgb(0xF2, 0xF5, 0xFA),
+            text_secondary: Color32::from_rgb(0xB3, 0xC0, 0xD0),
+            text_muted: Color32::from_rgb(0x84, 0x92, 0xA6),
+            text_disabled: Color32::from_rgb(0x55, 0x62, 0x74),
             text_on_accent: on_ac,
-            border_subtle: Color32::from_rgb(0x2F, 0x34, 0x3F),
-            border_control: Color32::from_rgb(0x43, 0x4B, 0x5B),
-            border_strong: Color32::from_rgb(0x66, 0x72, 0x88),
+            border_subtle: Color32::from_rgb(0x23, 0x2C, 0x38),
+            border_control: Color32::from_rgb(0x35, 0x41, 0x4F),
+            border_strong: Color32::from_rgb(0x5B, 0x6B, 0x80),
             accent_primary: ac_pri,
             accent_hover: ac_hov,
             accent_pressed: ac_prs,
@@ -220,22 +223,22 @@ pub fn resolve_palette(theme: ThemeMode, accent: AccentPreset) -> Palette {
     } else {
         Palette {
             dark: false,
-            bg_canvas: Color32::from_rgb(0xF6, 0xF7, 0xF9),
+            bg_canvas: Color32::from_rgb(0xEE, 0xF1, 0xF6),
             bg_surface: Color32::WHITE,
             bg_control: Color32::WHITE,
-            bg_control_alt: Color32::from_rgb(0xF0, 0xF2, 0xF5),
-            bg_hover: Color32::from_rgb(0xEE, 0xF1, 0xF5),
-            bg_pressed: Color32::from_rgb(0xE2, 0xE7, 0xEE),
+            bg_control_alt: Color32::from_rgb(0xF2, 0xF5, 0xF9),
+            bg_hover: Color32::from_rgb(0xE9, 0xEE, 0xF5),
+            bg_pressed: Color32::from_rgb(0xDC, 0xE4, 0xEF),
             bg_selected: bg_sel,
-            bg_disabled: Color32::from_rgb(0xF3, 0xF4, 0xF6),
-            text_primary: Color32::from_rgb(0x14, 0x17, 0x1A),
-            text_secondary: Color32::from_rgb(0x47, 0x50, 0x5A),
-            text_muted: Color32::from_rgb(0x63, 0x6D, 0x78),
-            text_disabled: Color32::from_rgb(0x9A, 0xA4, 0xB2),
+            bg_disabled: Color32::from_rgb(0xF4, 0xF6, 0xF9),
+            text_primary: Color32::from_rgb(0x10, 0x18, 0x28),
+            text_secondary: Color32::from_rgb(0x47, 0x54, 0x67),
+            text_muted: Color32::from_rgb(0x6B, 0x7A, 0x90),
+            text_disabled: Color32::from_rgb(0x98, 0xA2, 0xB3),
             text_on_accent: on_ac,
-            border_subtle: Color32::from_rgb(0xE5, 0xE8, 0xEC),
-            border_control: Color32::from_rgb(0xCF, 0xD5, 0xDD),
-            border_strong: Color32::from_rgb(0x9A, 0xA4, 0xB2),
+            border_subtle: Color32::from_rgb(0xE1, 0xE7, 0xF0),
+            border_control: Color32::from_rgb(0xCB, 0xD5, 0xE1),
+            border_strong: Color32::from_rgb(0x97, 0xA5, 0xB8),
             accent_primary: ac_pri,
             accent_hover: ac_hov,
             accent_pressed: ac_prs,
@@ -351,7 +354,7 @@ pub fn apply_theme(ctx: &egui::Context, p: Palette, m: DensityMetrics) {
     v.extreme_bg_color = p.bg_control;
     v.faint_bg_color = p.bg_control_alt;
     v.window_stroke = Stroke::new(1.0, p.border_control);
-    v.window_corner_radius = CornerRadius::same(8);
+    v.window_corner_radius = SQUARE_RADIUS;
     v.window_shadow = Shadow::NONE;
     v.popup_shadow = Shadow::NONE;
     v.override_text_color = Some(p.text_primary);
@@ -359,32 +362,32 @@ pub fn apply_theme(ctx: &egui::Context, p: Palette, m: DensityMetrics) {
     v.widgets.noninteractive.bg_fill = p.bg_surface;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border_subtle);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_primary);
-    v.widgets.noninteractive.corner_radius = CornerRadius::same(4);
+    v.widgets.noninteractive.corner_radius = SQUARE_RADIUS;
 
     v.widgets.inactive.bg_fill = p.bg_control;
     v.widgets.inactive.weak_bg_fill = p.bg_control;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border_control);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text_primary);
-    v.widgets.inactive.corner_radius = CornerRadius::same(4);
+    v.widgets.inactive.corner_radius = SQUARE_RADIUS;
 
     v.widgets.hovered.bg_fill = p.bg_hover;
     v.widgets.hovered.weak_bg_fill = p.bg_hover;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.border_strong);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text_primary);
-    v.widgets.hovered.corner_radius = CornerRadius::same(4);
+    v.widgets.hovered.corner_radius = SQUARE_RADIUS;
     v.widgets.hovered.expansion = 0.0;
 
     v.widgets.active.bg_fill = p.bg_pressed;
     v.widgets.active.weak_bg_fill = p.bg_pressed;
     v.widgets.active.bg_stroke = Stroke::new(1.0, p.accent_primary);
     v.widgets.active.fg_stroke = Stroke::new(1.0, p.text_primary);
-    v.widgets.active.corner_radius = CornerRadius::same(4);
+    v.widgets.active.corner_radius = SQUARE_RADIUS;
     v.widgets.active.expansion = 0.0;
 
     v.widgets.open.bg_fill = p.bg_hover;
     v.widgets.open.bg_stroke = Stroke::new(1.0, p.focus_ring);
     v.widgets.open.fg_stroke = Stroke::new(1.0, p.text_primary);
-    v.widgets.open.corner_radius = CornerRadius::same(4);
+    v.widgets.open.corner_radius = SQUARE_RADIUS;
 
     // egui 中 selection.stroke.color 为选中文字前景色；采用浅色强调底 + 主文本色，
     // 确保深浅模式下均具备高对比度，并完全规避 egui 0.33.3 折行末字漏改色导致的视觉割裂
