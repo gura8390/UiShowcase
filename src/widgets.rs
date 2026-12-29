@@ -1321,15 +1321,15 @@ pub fn styled_slider(
     };
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(width.max(120.0), height), sense);
 
-    let rail_left = rect.left() + thumb_r + 2.0;
-    let rail_right = (rect.right() - thumb_r - 2.0).max(rail_left + 1.0);
-    let rail_w = rail_right - rail_left;
+    let thumb_min_x = rect.left() + thumb_r;
+    let thumb_max_x = (rect.right() - thumb_r).max(thumb_min_x + 1.0);
+    let thumb_span = thumb_max_x - thumb_min_x;
 
     if enabled
         && (response.dragged() || response.clicked())
         && let Some(pos) = response.interact_pointer_pos()
     {
-        let t = ((pos.x - rail_left) / rail_w).clamp(0.0, 1.0);
+        let t = ((pos.x - thumb_min_x) / thumb_span).clamp(0.0, 1.0);
         let raw = min + t * (max - min);
         let snapped = if step > 0.0 {
             ((raw - min) / step).round() * step + min
@@ -1367,15 +1367,15 @@ pub fn styled_slider(
     if ui.is_rect_visible(rect) {
         let t = ((*value - min) / (max - min).max(f32::EPSILON)).clamp(0.0, 1.0);
         let cy = rect.center().y;
-        let thumb_x = rail_left + t * rail_w;
+        let thumb_x = thumb_min_x + t * thumb_span;
         let rail_h = 6.0;
         let rail_rect = egui::Rect::from_min_max(
-            egui::pos2(rail_left, cy - rail_h * 0.5),
-            egui::pos2(rail_right, cy + rail_h * 0.5),
+            egui::pos2(rect.left(), cy - rail_h * 0.5),
+            egui::pos2(rect.right(), cy + rail_h * 0.5),
         );
         let active_rect = egui::Rect::from_min_max(
-            egui::pos2(rail_left, cy - rail_h * 0.5),
-            egui::pos2(thumb_x.max(rail_left + 3.0), cy + rail_h * 0.5),
+            egui::pos2(rect.left(), cy - rail_h * 0.5),
+            egui::pos2(thumb_x.max(rect.left() + 3.0), cy + rail_h * 0.5),
         );
 
         let hovered = enabled && response.hovered();
