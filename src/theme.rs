@@ -374,7 +374,12 @@ pub fn apply_theme(ctx: &egui::Context, p: Palette, m: DensityMetrics) {
     style.spacing.item_spacing = egui::vec2(10.0, 8.0);
     style.spacing.button_padding = egui::vec2(14.0, 6.0);
     style.spacing.interact_size = egui::vec2(40.0, m.control_height);
-    style.spacing.scroll = egui::style::ScrollStyle::thin();
+    let mut scroll = egui::style::ScrollStyle::solid();
+    scroll.floating = false;
+    scroll.bar_width = 6.0;
+    scroll.bar_inner_margin = 8.0;
+    scroll.bar_outer_margin = 2.0;
+    style.spacing.scroll = scroll;
 
     let mut v = if p.dark {
         egui::Visuals::dark()

@@ -76,8 +76,8 @@ try {
         clientInfo = @{ name = 'uishowcase-mcp-test'; version = '1.0' }
     }
     Assert-Eq $init.result.serverInfo.name 'UiShowcase' 'initialize serverInfo.name'
-    Assert-Eq $init.result.serverInfo.version '0.0.4-p1' 'initialize serverInfo.version'
-    Add-Pass 'MCP initialize 握手通过（serverInfo.version=0.0.4-p1）'
+    Assert-Eq $init.result.serverInfo.version '0.0.4-p2' 'initialize serverInfo.version'
+    Add-Pass 'MCP initialize 握手通过（serverInfo.version=0.0.4-p2）'
 
     $tools = Invoke-McpRpc 'tools/list' @{}
     Assert-Eq $tools.result.tools.Count 10 'tools/list 工具数量'

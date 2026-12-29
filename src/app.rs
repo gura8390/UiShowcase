@@ -2503,7 +2503,7 @@ impl ShowcaseApp {
                     let right_w = ui.available_width();
                     ui.allocate_ui_with_layout(
                         egui::vec2(right_w, 0.0),
-                        egui::Layout::top_down(egui::Align::Max),
+                        egui::Layout::top_down(egui::Align::LEFT),
                         |ui| {
                             ui.set_width(right_w);
                             add_control(ui);
@@ -2534,7 +2534,7 @@ impl ShowcaseApp {
                 m,
                 "界面字体",
                         "默认嵌入方正公文楷体，可一键切微软雅黑 UI 实时对比",
-                260.0,
+                300.0,
                 |ui| {
                     let mut font = cur_font;
                     if segment_bar(
@@ -2570,7 +2570,7 @@ impl ShowcaseApp {
                 m,
                 "主题模式",
                 "支持浅色、深色以及跟随 Windows 系统外观，标题栏联动变色",
-                270.0,
+                300.0,
                 |ui| {
                     let mut mode = cur_theme;
                     if segment_bar(
@@ -2645,7 +2645,7 @@ impl ShowcaseApp {
                 m,
                 "界面密度",
                 "标准密度舒展从容；紧凑密度适合信息密集的列表与表格工具",
-                210.0,
+                300.0,
                 |ui| {
                     let mut dens = cur_density;
                     if segment_bar(
@@ -2681,7 +2681,7 @@ impl ShowcaseApp {
                 m,
                 "启动时侧栏",
                 "默认完整展示完整导航；也可选择缩略为窄栏与短标题，进入软件即生效",
-                230.0,
+                300.0,
                 |ui| {
                     let mut mode = cur_sidebar;
                     if segment_bar(
@@ -2937,25 +2937,7 @@ impl ShowcaseApp {
                     |ui| {
                         self.render_settings(ctx, ui, p, m);
                     },
-                    Some(|ui: &mut egui::Ui| -> bool {
-                        let mut close_clicked = false;
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if styled_button(
-                                ui,
-                                p,
-                                m,
-                                "关闭设置",
-                                ButtonKind::Secondary,
-                                true,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                close_clicked = true;
-                            }
-                        });
-                        close_clicked
-                    }),
+                    None::<fn(&mut egui::Ui) -> bool>,
                 );
                 if closed {
                     self.close_modal();
